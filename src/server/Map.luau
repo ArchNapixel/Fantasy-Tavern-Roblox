@@ -148,7 +148,6 @@ local function isle(parent: Instance, pos: Vector3, r: Random)
 	part({Name = "IsleRock", Shape = Enum.PartType.Ball, Size = Vector3.new(s, s * 1.3, s), Position = pos - Vector3.new(0, s * 0.6, 0),
 		Material = Enum.Material.Slate, Color = C.darkStone, Parent = m})
 	cyl(pos, 2, s, {Name = "IsleTop", Material = Enum.Material.Grass, Color = Color3.fromRGB(70, 135, 75), Parent = m})
-	Trees.oak(m, Vector3.new(pos.X - s * 0.15, pos.Y + 1, pos.Z), r, 0.3, true) -- still: the isle itself bobs
 	crystal(m, pos.X + s * 0.25, pos.Z + s * 0.1, r, pos.Y + 1)
 	part({Name = "Waterfall", Size = Vector3.new(4, 40, 0.6), Position = pos + Vector3.new(0, -20, s / 2),
 		Material = Enum.Material.Neon, Color = Color3.fromRGB(160, 215, 255), Transparency = 0.45, CanCollide = false, Parent = m})
@@ -159,7 +158,7 @@ local function isle(parent: Instance, pos: Vector3, r: Random)
 end
 
 local SPAWN_POOL = Vector3.zero -- the great willow's spring pool
-local PONDS = {{Vector3.new(120, 0, 52), 16}, {Vector3.new(-210, 0, -120), 22}, {SPAWN_POOL, 17}} -- {centre, radius}
+local PONDS = {{Vector3.new(120, 0, 52), 16}, {Vector3.new(-210, 0, -120), 22}, {SPAWN_POOL, 40}} -- {centre, radius}
 local RIVER_Z0, RIVER_Z1, RIVER_W, BRIDGE_Z = 62, HALF_Z + 20, 5, 110 -- river runs south from the first pond to the mountains
 local function riverX(z: number): number return 120 + math.sin(z / 25) * 12 end
 
@@ -174,7 +173,7 @@ end
 
 -- true if (x, z) is clear of the street, the spawn clearing, ponds, river and trail
 local function isFree(x: number, z: number): boolean
-	if math.abs(z) < 14 or math.sqrt(x * x + z * z) < 45 then return false end
+	if math.abs(z) < 14 or math.sqrt(x * x + z * z) < 60 then return false end
 	return not blocked(x, z, 2)
 end
 
@@ -207,8 +206,9 @@ local function pond(parent: Instance, r: Random, c: Vector3, R: number)
 	local t = workspace.Terrain
 	t:FillCylinder(CFrame.new(c.X, -2, c.Z), 4, R, Enum.Material.Air)
 	t:FillCylinder(CFrame.new(c.X, -2.5, c.Z), 3, R - 1, Enum.Material.Water)
-	for i = 1, 18 do
-		local a = i / 18 * 2 * math.pi
+	local rocks = math.floor(R * 1.1)
+	for i = 1, rocks do
+		local a = i / rocks * 2 * math.pi
 		rock(parent, c.X + math.cos(a) * (R + 1.5), c.Z + math.sin(a) * (R + 1.5), r)
 	end
 	for _ = 1, 7 do
@@ -372,7 +372,7 @@ function Map.build()
 	arch(model, HALF_X - 28)
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Anchored, spawn.Size, spawn.Transparency, spawn.CanCollide = true, Vector3.new(8, 1, 8), 1, false
-	spawn.Position = Vector3.new(0, 0.5, 32) -- in front of the great willow
+	spawn.Position = Vector3.new(0, 0.5, 70) -- on the bank in front of the great willow
 	spawn.Parent = model
 
 	-- arcane lamps along both street edges, alternating cyan / violet
@@ -384,28 +384,13 @@ function Map.build()
 		lamp(model, x, -11, col, n % Q.lampLightEvery == 0)
 	end
 
-	-- trees: the great willow at spawn, a hollow elder, a fairy ring, willows by the ponds, then a forest
+	-- the great willow in its spring pool, a fairy ring, and ground cover. (Forest trees removed for now.)
 	local r = Random.new(7)
-	local ELDER, RING = Vector3.new(-105, 0, -80), Vector3.new(95, 0, -85)
+	local RING = Vector3.new(95, 0, -85)
 	Trees.willow(model, SPAWN_POOL, r, 1.8)
-	Trees.elder(model, ELDER, r, SPAWN_POOL)
 	Trees.fairyRing(model, RING, r)
-	for i = 1, 2 do
-		for _, a in {3.3, 4.9} do
-			Trees.willow(model, PONDS[i][1] + Vector3.new(math.cos(a), 0, math.sin(a)) * (PONDS[i][2] + 7), r, 0.6)
-		end
-	end
-	local forest = Trees.forest(model, r, Q.trees, Vector2.new(HALF_X - 14, HALF_Z - 14), function(x, z)
-		if math.abs(z) < 18 or math.sqrt(x * x + z * z) < 80 then return false end
-		if (Vector3.new(x, 0, z) - ELDER).Magnitude < 24 or (Vector3.new(x, 0, z) - RING).Magnitude < 16 then return false end
-		return not blocked(x, z, 10)
-	end)
-	for _, tp in forest.trees do Trees.undergrowth(model, r, Vector3.new(tp.X, 0, tp.Y), 16, Q.undergrowth) end
-	Trees.undergrowth(model, r, SPAWN_POOL, 60, Q.undergrowth * 3) -- around the great willow, outside its pool
-	Trees.undergrowth(model, r, ELDER, 22, Q.undergrowth * 1.5)
-	for _, c in forest.centres do fireflies(model, Vector3.new(c.X, 8, c.Y), Vector3.new(110, 16, 110)) end
-	fireflies(model, Vector3.new(0, 10, 0), Vector3.new(120, 20, 120))
-	fireflies(model, ELDER + Vector3.new(0, 10, 0), Vector3.new(50, 20, 50))
+	Trees.undergrowth(model, r, SPAWN_POOL, 90, Q.undergrowth * 5)
+	fireflies(model, Vector3.new(0, 10, 0), Vector3.new(160, 24, 160))
 
 	citadel(model)
 	for _, p in {Vector3.new(-240, 85, -160), Vector3.new(250, 100, -110), Vector3.new(-230, 110, 150),

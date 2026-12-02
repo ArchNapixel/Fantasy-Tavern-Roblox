@@ -8,6 +8,7 @@ Tick items off as they ship. Order is a suggestion; reprioritise freely.
 
 ## Next
 - [x] Big gnarled trees, great blue willow at spawn, hollow elder tree, fairy ring, swaying foliage, falling leaves
+- [ ] Bring the forest trees back (old code in git history) once the central willow looks right
 - [ ] Mossy winding forest path, undergrowth (clover, ferns, mushrooms), mist, light shafts, fireflies
 - [ ] Verify the new look in Studio and tune lighting/performance (part count, streaming)
 - [ ] Tavern building: place and move furniture on your plot (grid snap, ownership checks)
