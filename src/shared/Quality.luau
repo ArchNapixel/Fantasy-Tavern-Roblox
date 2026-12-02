@@ -11,6 +11,8 @@ return {
 	lampLightEvery = 2,  -- every Nth lamp pair has a real light
 	motes = 120,         -- drifting light specks over the whole vale
 	fireflies = 10,      -- particles/second for the firefly area around the willow
+	pathFireflies = 14,  -- particles/second for each firefly area along the paths
+	nightBrightness = 0.6, -- 0 = darkest night, 1 = brightest moonlit ground (mountains, castle, isles)
 	undergrowth = 1,     -- ferns/clover/mushrooms around the willow (0 = none, 2 = double)
 	mossPatches = 60,    -- leafy moss patches painted into the ground
 

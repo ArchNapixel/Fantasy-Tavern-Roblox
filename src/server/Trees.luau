@@ -282,12 +282,17 @@ end
 
 -- ferns, clover patches and glowing mushroom clusters on the ground between `radius * 0.5` and `radius` of pos.
 -- amount scales how many (Quality.undergrowth)
-function Trees.undergrowth(parent: Instance, r: Random, pos: Vector3, radius: number, amount: number)
+function Trees.undergrowth(parent: Instance, r: Random, pos: Vector3, radius: number, amount: number, avoid: ((Vector3) -> boolean)?)
 	local f = Instance.new("Folder")
 	f.Name = "Undergrowth"
 	local function spot(): Vector3
-		local a, d = r:NextNumber(0, 6.28), r:NextNumber(0.5, 1) * radius
-		return Vector3.new(pos.X + math.cos(a) * d, 0.1, pos.Z + math.sin(a) * d)
+		local p
+		for _ = 1, 6 do -- retry a few times when the spot is unwanted (e.g. on a path)
+			local a, d = r:NextNumber(0, 6.28), r:NextNumber(0.5, 1) * radius
+			p = Vector3.new(pos.X + math.cos(a) * d, 0.1, pos.Z + math.sin(a) * d)
+			if not avoid or not avoid(p) then break end
+		end
+		return p
 	end
 	for _ = 1, math.ceil(3 * amount) do Trees.fern(f, spot(), r) end
 	for _ = 1, math.ceil(2 * amount) do clover(f, spot(), r) end
