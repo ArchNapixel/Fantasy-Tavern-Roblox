@@ -8,6 +8,7 @@ local Paths = {}
 local MAIN = {{-292, 8}, {-250, 34}, {-200, 64}, {-145, 88}, {-90, 100}, {-45, 90}, {0, 84}, {45, 92}, {84, 110}, {133, 110},
 	{165, 106}, {205, 85}, {250, 52}, {292, 8}}
 local NORTH = {{205, 85}, {215, 40}, {185, -10}, {150, -60}, {125, -110}, {90, -165}, {50, -210}, {0, -244}}
+local ROW = {{-168, 77}, {-160, 40}, {-160, -30}, {-160, -120}, {-160, -215}, {-160, -242}} -- Tavern Row, lined by the 5 plots
 local GATE = Vector3.new(0, 0, -244) -- citadel plaza
 
 local ARCANE, VIOLET = Color3.fromRGB(110, 205, 255), Color3.fromRGB(185, 120, 255)
@@ -58,7 +59,7 @@ end
 
 -- paint all paths into the terrain. Call before the river/ponds carve through it.
 function Paths.paint(bridge: Vector3)
-	curves = {sample(MAIN, 4, 0, bridge), sample(NORTH, 4, 2, bridge)}
+	curves = {sample(MAIN, 4, 0, bridge), sample(NORTH, 4, 2, bridge), sample(ROW, 4, 4, bridge)}
 	local t = workspace.Terrain
 	t:SetMaterialColor(Enum.Material.Mud, Color3.fromRGB(80, 74, 96))
 	local r = Random.new(5)
@@ -164,7 +165,7 @@ function Paths.decorate(parent: Instance, r: Random, env: any)
 			end
 			if s >= nextGrow and not nearBridge then
 				nextGrow = s + 60
-				Trees.undergrowth(parent, r, p, 13, Q.undergrowth)
+				Trees.undergrowth(parent, r, p, 13, Q.undergrowth, env.avoid)
 			end
 			if s >= nextFly then
 				nextFly = s + 90
@@ -181,6 +182,7 @@ function Paths.decorate(parent: Instance, r: Random, env: any)
 
 	local WEST, EAST = Vector3.new(-292, 0, 8), Vector3.new(292, 0, 8)
 	signpost(parent, beside(m, 0, 90, 1), {{"Willow Spring", Vector3.zero}, {"West Arch", WEST}, {"East Arch", EAST}})
+	signpost(parent, beside(m, -168, 77, 1), {{"Tavern Row", Vector3.new(-160, 0, -240)}, {"Willow Spring", Vector3.zero}, {"West Arch", WEST}})
 	signpost(parent, beside(m, 205, 85, 1), {{"Citadel", GATE}, {"East Arch", EAST}, {"Bridge", env.bridge}})
 	signpost(parent, GATE + Vector3.new(14, 0, 12), {{"Willow Spring", Vector3.zero}, {"Bridge", env.bridge}})
 end

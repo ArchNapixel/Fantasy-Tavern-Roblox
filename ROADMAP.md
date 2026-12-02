@@ -3,7 +3,9 @@
 Tick items off as they ship. Order is a suggestion; reprioritise freely.
 
 ## Done
-- [x] Plot system: 5 plots, auto-assigned per player, released on leave (removed for now while nature is built; see git history)
+- [x] Plot system: 5 large 80x80 plots on Tavern Row, walled with a gate, auto-assigned per player, released on leave
+- [x] Gate nameplate + owner lantern, corner foundation stones, home pad teleport, visitors when all plots are taken
+- [x] Winding mossy paths with lanterns, rune stones, signposts and arches
 - [x] High-fantasy world: twilight sky, mountains, citadel, floating isles, fountain plaza, arcane lamps, stone-walled plots
 
 ## Next

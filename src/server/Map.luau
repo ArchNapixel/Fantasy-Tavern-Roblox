@@ -4,6 +4,7 @@
 local Lighting = game:GetService("Lighting")
 local Trees = require(script.Parent.Trees)
 local Paths = require(script.Parent.Paths)
+local Plots = require(script.Parent.Plots)
 local Q = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Quality"))
 local Map = {}
 
@@ -190,7 +191,7 @@ local function isle(parent: Instance, pos: Vector3, r: Random)
 end
 
 local SPAWN_POOL = Vector3.zero -- the great willow's spring pool
-local PONDS = {{Vector3.new(120, 0, 52), 16}, {Vector3.new(-210, 0, -120), 22}, {SPAWN_POOL, 58}} -- {centre, radius}
+local PONDS = {{Vector3.new(120, 0, 52), 16}, {Vector3.new(250, 0, -190), 22}, {SPAWN_POOL, 58}} -- {centre, radius}
 local RIVER_Z0, RIVER_Z1, RIVER_W, BRIDGE_Z = 62, HALF_Z + 20, 5, 110 -- river runs south from the first pond to the mountains
 local function riverX(z: number): number return 120 + math.sin(z / 25) * 12 end
 
@@ -204,7 +205,7 @@ end
 
 -- true if (x, z) is clear of the paths, the willow clearing, ponds and river
 local function isFree(x: number, z: number): boolean
-	if math.sqrt(x * x + z * z) < 60 or Paths.distance(x, z) < 12 then return false end
+	if math.sqrt(x * x + z * z) < 60 or Paths.distance(x, z) < 12 or Plots.contains(x, z, 6) then return false end
 	return not blocked(x, z, 2)
 end
 
@@ -395,6 +396,7 @@ function Map.build()
 	-- winding mossy paths, painted before the river and ponds carve through them
 	local bridge = Vector3.new(riverX(BRIDGE_Z), 0, BRIDGE_Z)
 	Paths.paint(bridge)
+	Plots.build(model) -- after the paths so each plot's floor overwrites any path/moss under it
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Anchored, spawn.Size, spawn.Transparency, spawn.CanCollide = true, Vector3.new(8, 1, 8), 1, false
 	spawn.Position = Vector3.new(0, 0.5, 76) -- between the pool's reeds and the path, in front of the great willow
@@ -405,9 +407,10 @@ function Map.build()
 	local RING = Vector3.new(95, 0, -85)
 	Trees.willow(model, SPAWN_POOL, r, 1.8)
 	Trees.fairyRing(model, RING, r)
-	Trees.undergrowth(model, r, SPAWN_POOL, 130, Q.undergrowth * 5, function(p: Vector3) return Paths.distance(p.X, p.Z) < 9 end)
+	Trees.undergrowth(model, r, SPAWN_POOL, 130, Q.undergrowth * 5, function(p: Vector3) return Paths.distance(p.X, p.Z) < 9 or Plots.contains(p.X, p.Z, 2) end)
 	fireflies(model, Vector3.new(0, 10, 0), Vector3.new(160, 24, 160))
-	Paths.decorate(model, r, {lamp = lamp, fireflies = fireflies, arch = arch, bridge = bridge})
+	Paths.decorate(model, r, {lamp = lamp, fireflies = fireflies, arch = arch, bridge = bridge,
+		avoid = function(p: Vector3) return Plots.contains(p.X, p.Z, 2) end})
 
 	citadel(model)
 	for _, p in {Vector3.new(-240, 85, -160), Vector3.new(250, 100, -110), Vector3.new(-230, 110, 150),
