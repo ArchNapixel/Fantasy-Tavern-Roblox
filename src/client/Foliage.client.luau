@@ -1,39 +1,42 @@
--- Client-side foliage life, kept cheap: only willow/moss strands swing (a few trees, ~20 updates/s),
--- far trees swap to a 2-part stand-in, and a small pool of leaves falls from real canopies.
+-- Client-side foliage life, kept cheap: the willow's hanging strands swing (with a wind gust that rolls through
+-- every ~14 s), updated ~20 times a second with one BulkMoveTo, and a small pool of leaves falls from its crown.
 -- Tuning lives in ReplicatedStorage.Shared.Quality.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Q = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Quality"))
 
-type Strand = {part: BasePart, base: CFrame, pivot: Vector3, phase: number, amp: number}
-type Tree = {model: Instance, root: Vector3, detail: Instance?, lod: Instance?, strands: {Strand}, range: number, near: boolean, dist: number}
+-- one moving part; bits under a strand share its pivot, phase and amplitude so they swing as one piece
+type Entry = {part: BasePart, base: CFrame, pivot: Vector3, phase: number, amp: number, front: number}
+type Tree = {root: Vector3, entries: {Entry}, parts: {BasePart}, cframes: {CFrame}, range: number, dist: number}
 local trees: {[Instance]: Tree} = {}
 
 local function add(m: Instance)
 	local root = m:GetAttribute("Root")
 	if not root then return end
-	local detail = m:FindFirstChild("Detail")
-	local strands: {Strand} = {}
-	for _, p in (detail or m):GetChildren() do
+	local entries: {Entry} = {}
+	local parts: {BasePart} = {}
+	for _, p in (m:FindFirstChild("Detail") or m):GetChildren() do
 		if p:IsA("BasePart") and p.Name == "Strand" then
-			local cf = p.CFrame
-			table.insert(strands, {part = p, base = cf, pivot = cf:PointToWorldSpace(Vector3.new(0, p.Size.Y / 2, 0)),
-				phase = (cf.X + cf.Z) * 0.05, amp = 0.09 * math.min(1, 25 / p.Size.Y)})
+			local pivot = p.CFrame:PointToWorldSpace(Vector3.new(0, p.Size.Y / 2, 0))
+			local phase, amp = (pivot.X + pivot.Z) * 0.05, 0.09 * math.min(1, 25 / p.Size.Y)
+			local front = (pivot.X * 0.7 + pivot.Z * 0.7) / 25 -- where the gust reaches this strand
+			for _, q in {p, table.unpack(p:GetChildren())} do
+				if q:IsA("BasePart") then
+					table.insert(entries, {part = q, base = q.CFrame, pivot = pivot, phase = phase, amp = amp, front = front})
+					table.insert(parts, q)
+				end
+			end
 		end
 	end
-	trees[m] = {model = m, root = root, detail = detail, lod = m:FindFirstChild("Lod"), strands = strands,
-		range = m.Name == "Willow" and Q.willowRange or Q.swayRange, near = true, dist = 0}
+	trees[m] = {root = root, entries = entries, parts = parts, cframes = table.create(#parts),
+		range = m.Name == "Willow" and Q.willowRange or Q.swayRange, dist = 0}
 end
 for _, m in CollectionService:GetTagged("SwayTree") do add(m) end
 CollectionService:GetInstanceAddedSignal("SwayTree"):Connect(add)
-CollectionService:GetInstanceRemovedSignal("SwayTree"):Connect(function(m)
-	local tr = trees[m]
-	if tr and tr.detail and not tr.near then tr.detail:Destroy() end -- parked detail would otherwise leak
-	trees[m] = nil
-end)
+CollectionService:GetInstanceRemovedSignal("SwayTree"):Connect(function(m) trees[m] = nil end)
 
--- falling leaves: pooled flat parts that spawn under real canopies (a ray from the sky must hit a "Leaf")
+-- falling leaves: pooled flat parts that spawn under the crown (a ray from the sky must hit a "Leaf" ribbon)
 local leaves = {}
 for _ = 1, Q.fallingLeaves do
 	local p = Instance.new("Part")
@@ -55,24 +58,19 @@ RunService.RenderStepped:Connect(function(dt)
 		table.clear(active)
 		for _, tr in trees do
 			tr.dist = (tr.root - cam).Magnitude
-			-- level of detail: park the full tree far away, show 2 parts instead (hysteresis stops flicker)
-			if tr.lod and tr.detail then
-				if tr.near and tr.dist > Q.lodHide then
-					tr.near, tr.detail.Parent, tr.lod.Parent = false, nil, tr.model
-				elseif not tr.near and tr.dist < Q.lodShow then
-					tr.near, tr.detail.Parent, tr.lod.Parent = true, tr.model, nil
-				end
-			end
-			if tr.near and tr.dist < tr.range and #tr.strands > 0 then table.insert(active, tr) end
+			if tr.dist < tr.range and #tr.parts > 0 then table.insert(active, tr) end
 		end
 		table.sort(active, function(a, b) return a.dist < b.dist end)
+		local cycle = t % 14 -- a gust rolls across every 14 s
 		for i = 1, math.min(#active, Q.swayTrees) do
 			local tr = active[i]
 			local wind = math.sin(t * 0.7 + (tr.root.X + tr.root.Z) * 0.01) * 0.03
-			for _, s in tr.strands do
-				local a = math.sin(t * 1.1 + s.phase) * s.amp + wind
-				s.part.CFrame = CFrame.new(s.pivot) * CFrame.Angles(a * 0.6, 0, a) * CFrame.new(-s.pivot) * s.base
+			for k, e in tr.entries do
+				local gust = 0.08 * math.exp(-((cycle - 4 - e.front) ^ 2) * 0.8)
+				local a = math.sin(t * 1.1 + e.phase) * e.amp + wind + gust
+				tr.cframes[k] = CFrame.new(e.pivot) * CFrame.Angles(a * 0.6, 0, a) * CFrame.new(-e.pivot) * e.base
 			end
+			workspace:BulkMoveTo(tr.parts, tr.cframes, Enum.BulkMoveMode.FireCFrameChanged)
 		end
 	end
 

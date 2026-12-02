@@ -67,6 +67,34 @@ local function fireflies(parent: Instance, pos: Vector3, size: Vector3)
 	for _, e in box:GetChildren() do e.Lifetime = NumberRange.new(6, 10) end
 end
 
+-- golden reed tufts scattered in a ring between rMin and rMax around c (c.Y = ground height there)
+local function reeds(parent: Instance, r: Random, c: Vector3, rMin: number, rMax: number, n: number)
+	for _ = 1, n do
+		local a, d = r:NextNumber(0, 6.28), r:NextNumber(rMin, rMax)
+		local base = c + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d)
+		for _ = 1, 5 do
+			local h = r:NextNumber(2.5, 5.5)
+			part({Name = "Reed", Size = Vector3.new(0.15, h, 0.15),
+				CFrame = CFrame.new(base + Vector3.new(r:NextNumber(-0.8, 0.8), 0, r:NextNumber(-0.8, 0.8)))
+					* CFrame.Angles(r:NextNumber(-0.25, 0.25), 0, r:NextNumber(-0.25, 0.25)) * CFrame.new(0, h / 2, 0),
+				Material = Enum.Material.SmoothPlastic, Color = Color3.fromRGB(215, 190, 120), CanCollide = false, CastShadow = false, Parent = parent})
+		end
+	end
+end
+
+-- Roblox water can't reflect parts, so fake the willow's reflection: faint glowing streaks lying on the pool,
+-- pointing away from the tree (from the shore they read as the curtain mirrored in the water)
+local function reflections(parent: Instance, r: Random, c: Vector3, rIn: number, rOut: number, n: number)
+	for _ = 1, n do
+		local a, d, len = r:NextNumber(0, 6.28), r:NextNumber(rIn, rOut - 6), r:NextNumber(6, 14)
+		local out = Vector3.new(math.cos(a), 0, math.sin(a))
+		local p = c + out * (d + len / 2) + Vector3.new(0, -0.95, 0)
+		part({Name = "Reflection", Size = Vector3.new(r:NextNumber(0.3, 0.7), 0.05, len), CFrame = CFrame.lookAt(p, p + out),
+			Material = Enum.Material.Neon, Color = r:NextNumber() < 0.15 and Color3.fromRGB(255, 205, 130) or Color3.fromRGB(120, 210, 255),
+			Transparency = 0.6, CanCollide = false, CanQuery = false, CastShadow = false, Parent = parent})
+	end
+end
+
 local function crystal(parent: Instance, x: number, z: number, r: Random, y0: number?)
 	local y = y0 or 0
 	local col = CRYSTAL[r:NextInteger(1, #CRYSTAL)]
@@ -158,7 +186,7 @@ local function isle(parent: Instance, pos: Vector3, r: Random)
 end
 
 local SPAWN_POOL = Vector3.zero -- the great willow's spring pool
-local PONDS = {{Vector3.new(120, 0, 52), 16}, {Vector3.new(-210, 0, -120), 22}, {SPAWN_POOL, 40}} -- {centre, radius}
+local PONDS = {{Vector3.new(120, 0, 52), 16}, {Vector3.new(-210, 0, -120), 22}, {SPAWN_POOL, 58}} -- {centre, radius}
 local RIVER_Z0, RIVER_Z1, RIVER_W, BRIDGE_Z = 62, HALF_Z + 20, 5, 110 -- river runs south from the first pond to the mountains
 local function riverX(z: number): number return 120 + math.sin(z / 25) * 12 end
 
@@ -195,13 +223,10 @@ local function flower(parent: Instance, x: number, z: number, r: Random)
 end
 
 local function bush(parent: Instance, x: number, z: number, r: Random)
-	local s = r:NextNumber(2.5, 4.5)
-	part({Name = "Bush", Shape = Enum.PartType.Ball, Size = Vector3.new(s * 1.3, s, s * 1.3), Position = Vector3.new(x, s / 3, z),
-		Material = Enum.Material.Grass, Color = Color3.fromRGB(30 + r:NextInteger(0, 20), 95 + r:NextInteger(0, 25), 85),
-		CanCollide = false, Parent = parent})
+	Trees.fern(parent, Vector3.new(x, 0.1, z), r) -- fronds, never round blobs
 end
 
--- moonpool: carve terrain, fill with water, ring of rocks, glowing lily pads
+-- moonpool: carve terrain, fill with water, ring of rocks, glowing wisps over the water
 local function pond(parent: Instance, r: Random, c: Vector3, R: number)
 	local t = workspace.Terrain
 	t:FillCylinder(CFrame.new(c.X, -2, c.Z), 4, R, Enum.Material.Air)
@@ -214,8 +239,7 @@ local function pond(parent: Instance, r: Random, c: Vector3, R: number)
 	for _ = 1, 7 do
 		local a, d = r:NextNumber(0, 6.28), r:NextNumber(0, R - 4)
 		local p = Vector3.new(c.X + math.cos(a) * d, -0.45, c.Z + math.sin(a) * d)
-		cyl(p, 0.1, r:NextNumber(1.5, 2.5), {Name = "LilyPad", Color = Color3.fromRGB(60, 150, 70), CanCollide = false, Parent = parent})
-		part({Name = "LilyGlow", Shape = Enum.PartType.Ball, Size = Vector3.one * 0.7, Position = p + Vector3.new(0, 0.3, 0),
+		part({Name = "WaterWisp", Shape = Enum.PartType.Ball, Size = Vector3.one * 0.7, Position = p + Vector3.new(0, 0.3, 0),
 			Material = Enum.Material.Neon, Color = Color3.fromRGB(140, 215, 255), CanCollide = false, CastShadow = false, Parent = parent})
 	end
 end
@@ -319,24 +343,22 @@ local function atmosphere()
 		if c:IsA("Atmosphere") or c:IsA("Sky") or c:IsA("PostEffect") then c:Destroy() end
 	end
 	-- bluish moonlit mood, kept bright enough that trunks and leaves stay readable
-	Lighting.ClockTime, Lighting.Brightness = 19.2, 2.5
-	Lighting.Ambient, Lighting.OutdoorAmbient = Color3.fromRGB(85, 105, 165), Color3.fromRGB(150, 172, 225)
+	-- dark starry midnight so the glowing willow pops; ambient kept up so the ground stays readable
+	Lighting.ClockTime, Lighting.Brightness = 0, 2
+	Lighting.Ambient, Lighting.OutdoorAmbient = Color3.fromRGB(70, 85, 130), Color3.fromRGB(110, 125, 170)
 	local a = Instance.new("Atmosphere")
-	a.Density, a.Offset, a.Glare, a.Haze = 0.46, 0.2, 0.6, 2.8 -- haze so far peaks fade into the sky
-	a.Color, a.Decay = Color3.fromRGB(165, 195, 255), Color3.fromRGB(70, 105, 185)
+	a.Density, a.Offset, a.Glare, a.Haze = 0.3, 0.1, 0, 1.2 -- light haze: far peaks still fade, sky stays dark
+	a.Color, a.Decay = Color3.fromRGB(110, 140, 200), Color3.fromRGB(40, 60, 110)
 	a.Parent = Lighting
 	local sky = Instance.new("Sky")
 	sky.StarCount, sky.MoonAngularSize, sky.SunAngularSize = 5000, 18, 16
 	sky.Parent = Lighting
 	local cc = Instance.new("ColorCorrectionEffect")
-	cc.TintColor, cc.Saturation, cc.Contrast = Color3.fromRGB(225, 236, 255), 0.2, 0.1
+	cc.TintColor, cc.Saturation, cc.Contrast = Color3.fromRGB(220, 232, 255), 0.25, 0.15
 	cc.Parent = Lighting
 	local bloom = Instance.new("BloomEffect")
 	bloom.Intensity, bloom.Size, bloom.Threshold = 0.8, 30, 1.2
 	bloom.Parent = Lighting
-	local rays = Instance.new("SunRaysEffect")
-	rays.Intensity, rays.Spread = 0.08, 0.7
-	rays.Parent = Lighting
 end
 
 function Map.build()
@@ -347,7 +369,9 @@ function Map.build()
 	t:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(46, 98, 92)) -- darker teal to match the moonlight
 	t:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(52, 120, 104))
 	t:SetMaterialColor(Enum.Material.Cobblestone, Color3.fromRGB(135, 128, 145))
-	t.WaterColor = Color3.fromRGB(70, 150, 210)
+	t.WaterColor = Color3.fromRGB(40, 90, 150)
+	t.WaterWaveSize, t.WaterWaveSpeed, t.WaterReflectance, t.WaterTransparency = 0, 0, 1, 0.4 -- still, glassy pool
+	t:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(125, 112, 58)) -- the willow's golden island
 	t:SetMaterialColor(Enum.Material.Slate, Color3.fromRGB(105, 112, 155)) -- far ring reads bluer: depth cue
 	t:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(88, 90, 112))
 	t:SetMaterialColor(Enum.Material.Snow, Color3.fromRGB(240, 244, 255))
@@ -372,7 +396,7 @@ function Map.build()
 	arch(model, HALF_X - 28)
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Anchored, spawn.Size, spawn.Transparency, spawn.CanCollide = true, Vector3.new(8, 1, 8), 1, false
-	spawn.Position = Vector3.new(0, 0.5, 70) -- on the bank in front of the great willow
+	spawn.Position = Vector3.new(0, 0.5, 78) -- on the shore in front of the great willow
 	spawn.Parent = model
 
 	-- arcane lamps along both street edges, alternating cyan / violet
@@ -389,7 +413,7 @@ function Map.build()
 	local RING = Vector3.new(95, 0, -85)
 	Trees.willow(model, SPAWN_POOL, r, 1.8)
 	Trees.fairyRing(model, RING, r)
-	Trees.undergrowth(model, r, SPAWN_POOL, 90, Q.undergrowth * 5)
+	Trees.undergrowth(model, r, SPAWN_POOL, 130, Q.undergrowth * 5) -- outside the pool
 	fireflies(model, Vector3.new(0, 10, 0), Vector3.new(160, 24, 160))
 
 	citadel(model)
@@ -400,6 +424,12 @@ function Map.build()
 
 	river(model) -- before details: ponds re-carve their own water where the river meets them
 	details(model)
+	-- the willow's island: a low golden mound (top at y = 2) inside its pool, reeds on both shores, fake reflections
+	t:FillCylinder(CFrame.new(SPAWN_POOL.X, -2, SPAWN_POOL.Z), 8, 30, Enum.Material.Ground)
+	local inner = math.floor(Q.reeds * 0.35)
+	reeds(model, r, SPAWN_POOL + Vector3.new(0, 2, 0), 24, 29, inner)
+	reeds(model, r, SPAWN_POOL, 60, 66, Q.reeds - inner)
+	reflections(model, r, SPAWN_POOL, 31, 56, Q.reflections)
 	atmosphere()
 	model.Parent = workspace
 

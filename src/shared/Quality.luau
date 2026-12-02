@@ -1,10 +1,12 @@
 -- One place to trade looks for frame rate. Lower numbers = faster. Read by the server (building) and client (animation).
 return {
 	-- world size (server, at startup)
-	clumpBlobs = 5,      -- leaf blobs per branch tip (more = fuller, ragged canopy)
-	forkChance = 0.6,    -- how bushy branches are (0-1)
-	rootDetail = 1,      -- willow roots: 1 = side roots + glowing veins + 3 arches, 0.5 = side roots only, 0 = plain roots
-	willowNodes = 0.4,   -- share of willow branch points that get a cluster of 2-4 hanging strands
+	lobeRibbons = 12,    -- ribbons forming each of the willow's 15 crown domes
+	lobeStrands = 14,    -- hanging strands per crown dome (3 parts each)
+	forkChance = 0.6,    -- how many thin twigs fork off the willow's branches (0-1)
+	rootDetail = 1,      -- willow roots: 1 = glowing veins, 0 = plain roots
+	reeds = 44,          -- golden reed tufts on the island and pool shore (5 parts each)
+	reflections = 40,    -- glowing streaks on the pool faking the curtain's reflection
 	crystals = 15,       -- scattered crystal clusters (each has a light)
 	lampLightEvery = 2,  -- every Nth lamp pair has a real light
 	motes = 120,         -- drifting light specks over the whole vale
@@ -18,8 +20,4 @@ return {
 	swayRange = 70,      -- studs from camera
 	willowRange = 110,   -- the great willow is huge, so it animates from further
 	fallingLeaves = 10,  -- falling leaf pool size
-
-	-- level of detail (client): beyond lodHide a tree shows as trunk + one blob; back to full under lodShow
-	lodShow = 170,
-	lodHide = 210,
 }
