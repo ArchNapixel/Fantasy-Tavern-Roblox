@@ -58,6 +58,15 @@ local function sparkles(parent: Instance, color: Color3, rate: number, speed: nu
 	e.Parent = parent
 end
 
+-- slow glowing specks (golden + cyan) drifting through the box of size `size` centred at pos
+local function fireflies(parent: Instance, pos: Vector3, size: Vector3)
+	local box = part({Name = "Fireflies", Size = size, Position = pos, Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, Parent = parent})
+	for _, col in {Color3.fromRGB(255, 225, 140), Color3.fromRGB(140, 215, 255)} do
+		sparkles(box, col, Q.fireflies / 2, 1.2)
+	end
+	for _, e in box:GetChildren() do e.Lifetime = NumberRange.new(6, 10) end
+end
+
 local function crystal(parent: Instance, x: number, z: number, r: Random, y0: number?)
 	local y = y0 or 0
 	local col = CRYSTAL[r:NextInteger(1, #CRYSTAL)]
@@ -73,13 +82,12 @@ local function crystal(parent: Instance, x: number, z: number, r: Random, y0: nu
 	light(first, col, 16, 1.5)
 end
 
--- arcane street lamp: stone pillar with a floating gem
+-- mushroom lantern: pale stem, glowing cap, soft light
 local function lamp(parent: Instance, x: number, z: number, col: Color3, lit: boolean?)
-	part({Name = "LampPillar", Size = Vector3.new(1.4, 6, 1.4), Position = Vector3.new(x, 3, z),
-		Material = Enum.Material.Cobblestone, Color = C.darkStone, Parent = parent})
-	part({Name = "LampCap", Size = Vector3.new(2.2, 0.6, 2.2), Position = Vector3.new(x, 6.3, z),
-		Material = Enum.Material.Slate, Color = C.gold, Parent = parent})
-	gem(parent, Vector3.new(x, 8.2, z), 1.1, col, lit ~= false and 26 or nil)
+	cyl(Vector3.new(x, 2.2, z), 4.4, 1, {Name = "LampStem", Material = Enum.Material.SmoothPlastic, Color = Color3.fromRGB(215, 225, 245), Parent = parent})
+	local cap = part({Name = "LampCap", Shape = Enum.PartType.Ball, Size = Vector3.new(4.2, 2.4, 4.2), Position = Vector3.new(x, 5, z),
+		Material = Enum.Material.Neon, Color = col, Transparency = 0.15, CanCollide = false, CastShadow = false, Parent = parent})
+	if lit ~= false then light(cap, col, 24, 1.8) end
 end
 
 -- grand stone archway spanning the street, with banners and a crowning gem
@@ -190,7 +198,7 @@ end
 local function bush(parent: Instance, x: number, z: number, r: Random)
 	local s = r:NextNumber(2.5, 4.5)
 	part({Name = "Bush", Shape = Enum.PartType.Ball, Size = Vector3.new(s * 1.3, s, s * 1.3), Position = Vector3.new(x, s / 3, z),
-		Material = Enum.Material.Grass, Color = Color3.fromRGB(45 + r:NextInteger(0, 25), 100 + r:NextInteger(0, 30), 60),
+		Material = Enum.Material.Grass, Color = Color3.fromRGB(30 + r:NextInteger(0, 20), 95 + r:NextInteger(0, 25), 85),
 		CanCollide = false, Parent = parent})
 end
 
@@ -314,7 +322,7 @@ local function atmosphere()
 	Lighting.ClockTime, Lighting.Brightness = 19.2, 2.5
 	Lighting.Ambient, Lighting.OutdoorAmbient = Color3.fromRGB(85, 105, 165), Color3.fromRGB(150, 172, 225)
 	local a = Instance.new("Atmosphere")
-	a.Density, a.Offset, a.Glare, a.Haze = 0.38, 0.2, 0.6, 2.4 -- haze so far peaks fade into the sky
+	a.Density, a.Offset, a.Glare, a.Haze = 0.46, 0.2, 0.6, 2.8 -- haze so far peaks fade into the sky
 	a.Color, a.Decay = Color3.fromRGB(165, 195, 255), Color3.fromRGB(70, 105, 185)
 	a.Parent = Lighting
 	local sky = Instance.new("Sky")
@@ -336,7 +344,8 @@ function Map.build()
 	local model = Instance.new("Folder")
 	model.Name = "Village"
 	local t = workspace.Terrain
-	t:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(80, 140, 75))
+	t:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(46, 98, 92)) -- darker teal to match the moonlight
+	t:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(52, 120, 104))
 	t:SetMaterialColor(Enum.Material.Cobblestone, Color3.fromRGB(135, 128, 145))
 	t.WaterColor = Color3.fromRGB(70, 150, 210)
 	t:SetMaterialColor(Enum.Material.Slate, Color3.fromRGB(105, 112, 155)) -- far ring reads bluer: depth cue
@@ -346,6 +355,10 @@ function Map.build()
 	-- grass terrain (top surface at y = 0), extended out to the mountains
 	t:FillBlock(CFrame.new(0, -4, 0), Vector3.new(HALF_X * 2 + 600, 8, HALF_Z * 2 + 600), Enum.Material.Grass)
 	mountains(Random.new(3))
+	local pr = Random.new(21) -- mossy patches painted into the grass (before street/ponds/river carve over them)
+	for _ = 1, Q.mossPatches do
+		t:FillCylinder(CFrame.new(pr:NextNumber(-HALF_X, HALF_X), -2, pr:NextNumber(-HALF_Z, HALF_Z)), 4, pr:NextNumber(6, 14), Enum.Material.LeafyGrass)
+	end
 
 	-- invisible boundary walls
 	for _, w in {{Vector3.new(HALF_X * 2, 100, 2), Vector3.new(0, 50, HALF_Z)}, {Vector3.new(HALF_X * 2, 100, 2), Vector3.new(0, 50, -HALF_Z)},
@@ -382,11 +395,17 @@ function Map.build()
 			Trees.willow(model, PONDS[i][1] + Vector3.new(math.cos(a), 0, math.sin(a)) * (PONDS[i][2] + 7), r, 0.6)
 		end
 	end
-	Trees.forest(model, r, Q.trees, Vector2.new(HALF_X - 14, HALF_Z - 14), function(x, z)
+	local forest = Trees.forest(model, r, Q.trees, Vector2.new(HALF_X - 14, HALF_Z - 14), function(x, z)
 		if math.abs(z) < 18 or math.sqrt(x * x + z * z) < 80 then return false end
 		if (Vector3.new(x, 0, z) - ELDER).Magnitude < 24 or (Vector3.new(x, 0, z) - RING).Magnitude < 16 then return false end
 		return not blocked(x, z, 10)
 	end)
+	for _, tp in forest.trees do Trees.undergrowth(model, r, Vector3.new(tp.X, 0, tp.Y), 16, Q.undergrowth) end
+	Trees.undergrowth(model, r, SPAWN_POOL, 60, Q.undergrowth * 3) -- around the great willow, outside its pool
+	Trees.undergrowth(model, r, ELDER, 22, Q.undergrowth * 1.5)
+	for _, c in forest.centres do fireflies(model, Vector3.new(c.X, 8, c.Y), Vector3.new(110, 16, 110)) end
+	fireflies(model, Vector3.new(0, 10, 0), Vector3.new(120, 20, 120))
+	fireflies(model, ELDER + Vector3.new(0, 10, 0), Vector3.new(50, 20, 50))
 
 	citadel(model)
 	for _, p in {Vector3.new(-240, 85, -160), Vector3.new(250, 100, -110), Vector3.new(-230, 110, 150),

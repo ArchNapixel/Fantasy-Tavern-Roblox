@@ -4,11 +4,12 @@
 local Q = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Quality"))
 local Trees = {}
 
-local BARK = {Color3.fromRGB(78, 66, 80), Color3.fromRGB(92, 74, 74), Color3.fromRGB(70, 62, 86)}
+local BARK = {Color3.fromRGB(112, 100, 128), Color3.fromRGB(124, 108, 120), Color3.fromRGB(100, 98, 135)} -- light enough to read against dark leaves
 local OAK_LEAF = {Color3.fromRGB(34, 96, 104), Color3.fromRGB(46, 122, 112), Color3.fromRGB(62, 146, 126), Color3.fromRGB(38, 84, 122)}
 local SPIRIT_LEAF = {Color3.fromRGB(150, 235, 240), Color3.fromRGB(190, 225, 255), Color3.fromRGB(170, 200, 255)}
 local WILLOW_LEAF = {Color3.fromRGB(70, 130, 220), Color3.fromRGB(100, 165, 240), Color3.fromRGB(85, 110, 215)}
-local WILLOW_STRAND = {Color3.fromRGB(100, 185, 255), Color3.fromRGB(150, 220, 255), Color3.fromRGB(120, 145, 255)}
+local WILLOW_STRAND = {Color3.fromRGB(60, 110, 190), Color3.fromRGB(75, 135, 205), Color3.fromRGB(65, 95, 185)}
+local WILLOW_GLINT = Color3.fromRGB(130, 200, 255)
 local MOSS = Color3.fromRGB(78, 130, 98)
 local CAPS = {Color3.fromRGB(140, 215, 255), Color3.fromRGB(190, 150, 255), Color3.fromRGB(255, 170, 235)}
 
@@ -41,30 +42,38 @@ local function drift(part: Part, color: Color3, rate: number, fall: number)
 	e.Parent = part
 end
 
--- one limb segment: a cylinder from a to b
+-- one limb segment: a cylinder from a to b, with a round joint at b on thick limbs (hides the flat tube end)
 local function limb(ctx, a: Vector3, b: Vector3, rad: number, solid: boolean?)
 	local len = (b - a).Magnitude
 	make(ctx.parent, {Name = "Limb", Shape = Enum.PartType.Cylinder, Size = Vector3.new(len + rad * 0.6, rad * 2, rad * 2),
 		CFrame = CFrame.lookAt((a + b) / 2, b) * CFrame.Angles(0, math.pi / 2, 0),
 		Material = Enum.Material.Wood, Color = ctx.bark, CanCollide = solid or false})
+	if rad > 1.4 then
+		make(ctx.parent, {Name = "Limb", Shape = Enum.PartType.Ball, Size = Vector3.one * rad * 2, Position = b,
+			Material = Enum.Material.Wood, Color = ctx.bark, CanCollide = solid or false})
+	end
 end
 
--- leaf clump: a few big flattened blobs
+-- leaf clump: several smaller tilted blobs in two layers (darker underside, lighter bluer top), slightly see-through
 local function clump(ctx, p: Vector3, size: number)
 	local r = ctx.r
-	for _ = 1, Q.clumpBlobs do
-		local sz = size * r:NextNumber(0.8, 1.2)
-		make(ctx.parent, {Name = "Leaf", Shape = Enum.PartType.Ball, Size = Vector3.new(sz, sz * r:NextNumber(0.6, 0.85), sz),
-			Position = p + rv(r) * size * 0.35, Material = ctx.leafMat, Transparency = ctx.leafAlpha,
-			Color = ctx.leaf[r:NextInteger(1, #ctx.leaf)], CastShadow = false})
+	for i = 1, Q.clumpBlobs do
+		local top = i > Q.clumpBlobs / 2
+		local sz = size * r:NextNumber(0.45, 0.8)
+		local c = ctx.leaf[r:NextInteger(1, #ctx.leaf)]
+		if top then c = c:Lerp(Color3.fromRGB(190, 235, 255), 0.18) end
+		local o = rv(r)
+		make(ctx.parent, {Name = "Leaf", Shape = Enum.PartType.Ball, Size = Vector3.new(sz, sz * r:NextNumber(0.4, 0.7), sz),
+			CFrame = CFrame.new(p + Vector3.new(o.X * size * 0.5, (top and 0.18 or -0.12) * size + o.Y * size * 0.15, o.Z * size * 0.5))
+				* CFrame.Angles(r:NextNumber(-0.5, 0.5), r:NextNumber(0, 6.28), r:NextNumber(-0.5, 0.5)),
+			Material = ctx.leafMat, Transparency = ctx.leafAlpha + 0.12, Color = c, CastShadow = false})
 	end
 end
 
 -- thin vertical strand hanging from p (moss on oaks, curtains on willows); the client swings it as a pendulum
-local function hang(ctx, p: Vector3, len: number, thick: number, color: Color3, neon: boolean)
+local function hang(ctx, p: Vector3, len: number, thick: number, color: Color3, mat: Enum.Material, alpha: number)
 	make(ctx.parent, {Name = "Strand", Size = Vector3.new(thick, len, thick), Position = p - Vector3.new(0, len / 2, 0),
-		Material = neon and Enum.Material.Neon or Enum.Material.Grass, Color = color,
-		Transparency = neon and 0.2 or 0, CastShadow = false, CanQuery = false})
+		Material = mat, Color = color, Transparency = alpha, CastShadow = false, CanQuery = false})
 end
 
 -- one branch: curvy chain of limbs that forks sideways and ends in a leaf clump.
@@ -84,7 +93,7 @@ local function grow(ctx, p: Vector3, dir: Vector3, len: number, rad: number, dep
 		end
 		p = q
 	end
-	if foliage then clump(ctx, p, ctx.leafSize * (depth == 0 and 1 or 1.25)) end
+	if foliage and (depth ~= 1 or r:NextNumber() < 0.5) then clump(ctx, p, ctx.leafSize * (depth == 0 and 1 or 1.25)) end -- inner forks stay bare so branches show
 end
 
 -- twisting trunk from base up H studs; returns its points (1 = buried base, last = top). lean pushes the top sideways
@@ -92,7 +101,7 @@ local function trunk(ctx, base: Vector3, H: number, R0: number, ph: number, lean
 	local pts, n = {base - Vector3.new(0, 5, 0)}, 7
 	for i = 1, n do
 		local f = i / n
-		pts[i + 1] = base + Vector3.new(math.sin(i * 0.8 + ph) * H * 0.07 * f, H * f, math.cos(i * 0.65 + ph) * H * 0.07 * f)
+		pts[i + 1] = base + Vector3.new(math.sin(i * 0.8 + ph) * H * 0.12 * f, H * f, math.cos(i * 0.65 + ph) * H * 0.12 * f)
 			+ (lean or Vector3.zero) * f
 		limb(ctx, pts[i], pts[i + 1], R0 * (1 - 0.45 * f), true)
 	end
@@ -108,7 +117,7 @@ local function roots(ctx, pos: Vector3, count: number, R0: number, len: number, 
 		if not far then
 			local out = Vector3.new(math.cos(a), 0, math.sin(a))
 			grow(ctx, pos + out * R0 * 0.5 + Vector3.new(0, R0 * 0.9, 0), out + Vector3.new(0, 0.3, 0),
-				r:NextNumber(0.75, 1.25) * len, R0 * 0.45, 0, -0.16, false, 4)
+				r:NextNumber(0.75, 1.25) * len, R0 * 0.6, 0, -0.16, false, 4)
 		end
 	end
 end
@@ -143,19 +152,19 @@ local function build(kind: string, parent: Instance, pos: Vector3, r: Random, sc
 		leafAlpha = spirit and 0.35 or 0, leafSize = 19 * s}
 	ctx.node = function(q: Vector3, ri: number, depth: number)
 		if not spirit and depth <= 1 and r:NextNumber() < 0.08 then -- hanging moss
-			hang(ctx, q - Vector3.new(0, ri, 0), r:NextNumber(5, 10) * s, 0.4, MOSS, false)
+			hang(ctx, q - Vector3.new(0, ri, 0), r:NextNumber(5, 10) * s, 0.4, MOSS, Enum.Material.Grass, 0)
 		end
 	end
 
 	local H, R0, ph = r:NextNumber(36, 50) * s, r:NextNumber(4.5, 6.5) * s, r:NextNumber(0, 6.28)
 	local pts = trunk(ctx, pos, H, R0, ph)
-	roots(ctx, pos, 6, R0, 19 * s)
+	roots(ctx, pos, 8, R0, 26 * s)
 
 	local nb = r:NextInteger(5, 7) -- sweeping primary branches from the upper trunk
 	for k = 1, nb do
 		local a = k / nb * 2 * math.pi + r:NextNumber(-0.4, 0.4)
 		local i = r:NextInteger(4, #pts)
-		local rad = R0 * (1 - 0.45 * (i - 1) / 7) * 0.55
+		local rad = R0 * (1 - 0.45 * (i - 1) / 7) * 0.7
 		grow(ctx, pts[i], Vector3.new(math.cos(a), 0.55, math.sin(a)), r:NextNumber(26, 40) * s, rad, 2, -0.07, true)
 	end
 	grow(ctx, pts[#pts], Vector3.new(0, 1, 0), 16 * s, R0 * 0.4, 1, -0.02, true)
@@ -166,6 +175,13 @@ local function build(kind: string, parent: Instance, pos: Vector3, r: Random, sc
 			local a, sz = r:NextNumber(0, 6.28), r:NextNumber(2, 4) * s
 			make(detail, {Name = "Moss", Shape = Enum.PartType.Ball, Size = Vector3.new(sz, sz * 0.4, sz), Material = Enum.Material.Grass, Color = MOSS,
 				Position = pos + Vector3.new(math.cos(a), 0, math.sin(a)) * R0 * r:NextNumber(0.9, 1.5) + Vector3.new(0, r:NextNumber(0.5, 3), 0)})
+		end
+		for _ = 1, 5 do -- faintly glowing moss on the trunk
+			local i, a, sz = r:NextInteger(2, 6), r:NextNumber(0, 6.28), r:NextNumber(1.2, 2.4) * s
+			local out = Vector3.new(math.cos(a), 0, math.sin(a))
+			local at = pts[i] + out * R0 * (1 - 0.45 * (i - 1) / 7) * 0.97
+			make(detail, {Name = "GlowMoss", Shape = Enum.PartType.Ball, Size = Vector3.new(sz, sz, sz * 0.4), CFrame = CFrame.lookAt(at, at + out),
+				Material = Enum.Material.Neon, Color = Color3.fromRGB(95, 200, 190), Transparency = 0.4, CastShadow = false})
 		end
 	else
 		local blob = detail:FindFirstChild("Leaf")
@@ -191,15 +207,16 @@ function Trees.willow(parent: Instance, pos: Vector3, r: Random, scale: number?)
 	m.Name, m.ModelStreamingMode = "Willow", Enum.ModelStreamingMode.Atomic
 	local detail = Instance.new("Folder")
 	detail.Name, detail.Parent = "Detail", m
-	local ctx: any = {parent = detail, r = r, bark = Color3.fromRGB(96, 98, 130), leaf = WILLOW_LEAF,
+	local ctx: any = {parent = detail, r = r, bark = Color3.fromRGB(130, 135, 175), leaf = WILLOW_LEAF,
 		leafMat = Enum.Material.Grass, leafAlpha = 0.1, leafSize = 16 * s}
-	ctx.node = function(q: Vector3)
-		local len = q.Y - pos.Y - r:NextNumber(1, 5)
-		if len < 10 * s then return end
-		local n = math.floor(Q.willowStrands) + (r:NextNumber() < Q.willowStrands % 1 and 1 or 0)
-		for _ = 1, n do
-			hang(ctx, q + Vector3.new(r:NextNumber(-3, 3), 0, r:NextNumber(-3, 3)) * s, len, 0.9 * math.max(s, 0.7),
-				WILLOW_STRAND[r:NextInteger(1, #WILLOW_STRAND)], true)
+	ctx.node = function(q: Vector3) -- some branch points get a cluster of 2-4 strands of varied length
+		local base = q.Y - pos.Y - r:NextNumber(1, 5)
+		if base < 10 * s or r:NextNumber() > Q.willowNodes then return end
+		for _ = 1, r:NextInteger(2, 4) do
+			local glint = r:NextNumber() < 0.2 -- only a few strands glow
+			hang(ctx, q + Vector3.new(r:NextNumber(-1.5, 1.5), 0, r:NextNumber(-1.5, 1.5)) * s, base * r:NextNumber(0.45, 1),
+				(glint and 0.45 or 0.55) * math.max(s, 0.7), glint and WILLOW_GLINT or WILLOW_STRAND[r:NextInteger(1, #WILLOW_STRAND)],
+				glint and Enum.Material.Neon or Enum.Material.SmoothPlastic, glint and 0.35 or 0.25)
 		end
 	end
 
@@ -211,12 +228,12 @@ function Trees.willow(parent: Instance, pos: Vector3, r: Random, scale: number?)
 		local out = Vector3.new(math.cos(a), 0, math.sin(a))
 		trunk(ctx, pos + out * R0 * 0.8, H * 0.75, R0 * 0.55, ph + k, out * H * 0.2)
 	end
-	roots(ctx, pos, 8, R0, 24 * s)
+	roots(ctx, pos, 10, R0, 28 * s)
 
 	local nb = 8
 	for k = 1, nb do -- branches rise and arch outward first; the drooping comes from the strands
 		local a = k / nb * 2 * math.pi + r:NextNumber(-0.3, 0.3)
-		grow(ctx, pts[r:NextInteger(6, #pts)], Vector3.new(math.cos(a), 0.9, math.sin(a)), r:NextNumber(30, 42) * s, R0 * 0.45, 1, -0.05, true)
+		grow(ctx, pts[r:NextInteger(6, #pts)], Vector3.new(math.cos(a), 0.9, math.sin(a)), r:NextNumber(30, 42) * s, R0 * 0.55, 1, -0.05, true)
 	end
 	clump(ctx, pts[#pts] + Vector3.new(0, 4 * s, 0), 24 * s)
 
@@ -226,6 +243,12 @@ function Trees.willow(parent: Instance, pos: Vector3, r: Random, scale: number?)
 	local petals = make(detail, {Name = "Petals", Size = Vector3.new(90 * s, 1, 90 * s), Position = pos + Vector3.new(0, 36 * s, 0),
 		Transparency = 1, CanQuery = false})
 	drift(petals, Color3.fromRGB(170, 225, 255), 25, 1.5)
+	if s >= 1 then -- soft blue pool of light on the ground under the curtain
+		local disc = make(detail, {Name = "Glow", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 90 * s, 90 * s),
+			CFrame = CFrame.new(pos + Vector3.new(0, 0.2, 0)) * CFrame.Angles(0, 0, math.pi / 2), Material = Enum.Material.Neon,
+			Color = Color3.fromRGB(80, 150, 255), Transparency = 0.88, CastShadow = false, CanQuery = false})
+		glow(disc, Color3.fromRGB(110, 170, 255), 55, 1.4)
+	end
 	addLod(m, pos, H, R0, ctx.bark, WILLOW_LEAF[1], Enum.Material.Grass, 0.1, 85 * s, H + 14 * s)
 	finish(m, parent, pos)
 	return m
@@ -237,7 +260,7 @@ function Trees.elder(parent: Instance, pos: Vector3, r: Random, faceTo: Vector3)
 	m.Name, m.ModelStreamingMode = "Elder", Enum.ModelStreamingMode.Atomic
 	local ctx: any = {parent = m, r = r, bark = BARK[1], leaf = OAK_LEAF, leafMat = Enum.Material.Grass, leafAlpha = 0, leafSize = 24}
 	ctx.node = function(q: Vector3, ri: number, depth: number)
-		if depth <= 1 and r:NextNumber() < 0.12 then hang(ctx, q - Vector3.new(0, ri, 0), r:NextNumber(5, 10), 0.4, MOSS, false) end
+		if depth <= 1 and r:NextNumber() < 0.12 then hang(ctx, q - Vector3.new(0, ri, 0), r:NextNumber(5, 10), 0.4, MOSS, Enum.Material.Grass, 0) end
 	end
 	local R, H, N = 9, 32, 9
 	local door = math.atan2(faceTo.Z - pos.Z, faceTo.X - pos.X)
@@ -307,8 +330,8 @@ function Trees.forest(parent: Instance, r: Random, count: number, half: Vector2,
 		local x, z = r:NextNumber(-half.X, half.X), r:NextNumber(-half.Y, half.Y)
 		if ok(x, z) then table.insert(centres, Vector2.new(x, z)) end
 	end
-	if #centres == 0 then return end
 	local placed: {Vector2} = {}
+	if #centres == 0 then return {centres = centres, trees = placed} end
 	for _ = 1, count * 80 do
 		if #placed >= count then break end
 		local c = centres[r:NextInteger(1, #centres)]
@@ -325,6 +348,53 @@ function Trees.forest(parent: Instance, r: Random, count: number, half: Vector2,
 			if r:NextNumber() < 0.15 then Trees.spirit(parent, Vector3.new(x, 0, z), r) else Trees.oak(parent, Vector3.new(x, 0, z), r) end
 		end
 	end
+	return {centres = centres, trees = placed} -- grove centres and tree spots, for fireflies and undergrowth
+end
+
+local function fern(parent: Instance, at: Vector3, r: Random)
+	local sc, yaw = r:NextNumber(0.8, 1.4), r:NextNumber(0, 6.28)
+	local col = Color3.fromRGB(42 + r:NextInteger(0, 20), 120 + r:NextInteger(0, 25), 105)
+	for k = 0, 4 do -- five arching fronds
+		make(parent, {Name = "Frond", Size = Vector3.new(0.5 * sc, 0.1, 3.4 * sc),
+			CFrame = CFrame.new(at) * CFrame.Angles(0, yaw + k * 1.2566, 0) * CFrame.new(0, 0.9 * sc, -1.3 * sc) * CFrame.Angles(math.rad(25), 0, 0),
+			Material = Enum.Material.Grass, Color = col, CastShadow = false})
+	end
+end
+
+local function clover(parent: Instance, at: Vector3, r: Random)
+	for _ = 1, 4 do
+		local c = at + Vector3.new(r:NextNumber(-3, 3), 0, r:NextNumber(-3, 3))
+		local col = Color3.fromRGB(50 + r:NextInteger(0, 20), 140 + r:NextInteger(0, 25), 100)
+		for k = 0, 2 do -- three-leaf clover
+			local a = k * 2.094
+			make(parent, {Name = "Clover", Shape = Enum.PartType.Ball, Size = Vector3.new(1.1, 0.18, 1.1),
+				Position = c + Vector3.new(math.cos(a) * 0.6, 0.35, math.sin(a) * 0.6), Material = Enum.Material.Grass, Color = col, CastShadow = false})
+		end
+	end
+end
+
+local function shrooms(parent: Instance, at: Vector3, r: Random)
+	for _ = 1, 3 do
+		local p, h = at + Vector3.new(r:NextNumber(-2, 2), 0, r:NextNumber(-2, 2)), r:NextNumber(0.9, 2.2)
+		make(parent, {Name = "Stem", Size = Vector3.new(0.35, h, 0.35), Position = p + Vector3.new(0, h / 2, 0), Color = Color3.fromRGB(235, 235, 248)})
+		make(parent, {Name = "Cap", Shape = Enum.PartType.Ball, Size = Vector3.new(h * 1.2, h * 0.6, h * 1.2), Position = p + Vector3.new(0, h, 0),
+			Material = Enum.Material.Neon, Color = CAPS[r:NextInteger(1, #CAPS)], CastShadow = false})
+	end
+end
+
+-- ferns, clover patches and glowing mushroom clusters on the ground between `radius * 0.5` and `radius` of pos.
+-- amount scales how many (Quality.undergrowth)
+function Trees.undergrowth(parent: Instance, r: Random, pos: Vector3, radius: number, amount: number)
+	local f = Instance.new("Folder")
+	f.Name = "Undergrowth"
+	local function spot(): Vector3
+		local a, d = r:NextNumber(0, 6.28), r:NextNumber(0.5, 1) * radius
+		return Vector3.new(pos.X + math.cos(a) * d, 0.1, pos.Z + math.sin(a) * d)
+	end
+	for _ = 1, math.ceil(3 * amount) do fern(f, spot(), r) end
+	for _ = 1, math.ceil(2 * amount) do clover(f, spot(), r) end
+	for _ = 1, math.ceil(1 * amount) do shrooms(f, spot(), r) end
+	f.Parent = parent
 end
 
 return Trees

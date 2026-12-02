@@ -2,12 +2,15 @@
 return {
 	-- world size (server, at startup)
 	trees = 20,          -- big forest trees, placed in a few groves
-	clumpBlobs = 2,      -- leaf blobs per branch tip
+	clumpBlobs = 5,      -- leaf blobs per branch tip (more = fuller, ragged canopy)
 	forkChance = 0.6,    -- how bushy branches are (0-1)
-	willowStrands = 1.3, -- average hanging strands per willow branch node
+	willowNodes = 0.4,   -- share of willow branch points that get a cluster of 2-4 hanging strands
 	crystals = 15,       -- scattered crystal clusters (each has a light)
 	lampLightEvery = 2,  -- every Nth lamp pair has a real light
 	motes = 120,         -- drifting light specks over the whole vale
+	fireflies = 10,      -- particles/second per firefly area (groves, willow, elder)
+	undergrowth = 1,     -- ferns/clover/mushrooms around each tree (0 = none, 2 = double)
+	mossPatches = 60,    -- leafy moss patches painted into the ground
 
 	-- animation (client)
 	swayHz = 20,         -- animation updates per second
