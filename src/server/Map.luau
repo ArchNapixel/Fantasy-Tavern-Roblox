@@ -8,7 +8,7 @@ local PLOT = 40 -- plot side length
 local GATE = 10 -- gap in the street-side wall
 -- {x, z}: plot centres; plots face the street (z = 0)
 local PLOT_POS = {{-100, -44}, {0, -44}, {100, -44}, {-50, 44}, {50, 44}}
-local HALF_X, HALF_Z = 200, 160 -- walkable bounds
+local HALF_X, HALF_Z = 320, 260 -- walkable bounds
 
 local C = {
 	stone = Color3.fromRGB(165, 160, 175), darkStone = Color3.fromRGB(85, 82, 100),
@@ -86,16 +86,16 @@ local function tree(parent: Instance, x: number, z: number, r: Random, y0: numbe
 	local magic = r:NextNumber() < 0.35
 	local g = magic and MAGIC_LEAVES[r:NextInteger(1, #MAGIC_LEAVES)]
 		or Color3.fromRGB(40 + r:NextInteger(0, 25), 100 + r:NextInteger(0, 40), 60 + r:NextInteger(0, 20))
-	for i = 0, 2 do
+	for i = 0, 1 do
 		part({Name = "Leaves", Shape = Enum.PartType.Ball, Size = Vector3.one * (s - i * 4),
 			Position = Vector3.new(x, y + h + i * 4, z), Material = Enum.Material.Grass, Color = g, CanCollide = false, Parent = parent})
 	end
 	if magic then -- glowing fruit/blossoms hanging off the canopy
-		for _ = 1, 5 do
+		for _ = 1, 3 do
 			local a = r:NextNumber(0, 6.28)
 			part({Name = "Glowfruit", Shape = Enum.PartType.Ball, Size = Vector3.one * 0.9,
 				Position = Vector3.new(x + math.cos(a) * s * 0.48, y + h - 1 + r:NextNumber(-2, 2), z + math.sin(a) * s * 0.48),
-				Material = Enum.Material.Neon, Color = C.gold, CanCollide = false, Parent = parent})
+				Material = Enum.Material.Neon, Color = C.gold, CanCollide = false, CastShadow = false, Parent = parent})
 		end
 	end
 end
@@ -179,7 +179,7 @@ end
 
 -- archmage's citadel beyond the north wall
 local function citadel(parent: Instance)
-	local z = -210
+	local z = -(HALF_Z + 50)
 	spire(parent, 0, z, 90, 22)
 	spire(parent, -34, z + 6, 60, 14)
 	spire(parent, 34, z + 6, 60, 14)
@@ -223,13 +223,24 @@ local function noticeBoard(parent: Instance, x: number, z: number)
 	t.Parent = gui
 end
 
-local POND, POND_R = Vector3.new(120, 0, 52), 16
+local PONDS = {{Vector3.new(120, 0, 52), 16}, {Vector3.new(-210, 0, -120), 22}} -- {centre, radius}
+local RIVER_Z0, RIVER_Z1, RIVER_W, BRIDGE_Z = 62, HALF_Z + 20, 5, 110 -- river runs south from the first pond to the mountains
+local function riverX(z: number): number return 120 + math.sin(z / 25) * 12 end
+
+-- true if (x, z) is within `pad` studs of a pond, the river, or the bridge trail
+local function blocked(x: number, z: number, pad: number): boolean
+	for _, p in PONDS do
+		if math.sqrt((x - p[1].X) ^ 2 + (z - p[1].Z) ^ 2) < p[2] + pad then return true end
+	end
+	if z > RIVER_Z0 and z < RIVER_Z1 + pad and math.abs(x - riverX(z)) < RIVER_W + pad then return true end
+	return math.abs(z - BRIDGE_Z) < 4 + pad and x > 40 - pad and x < 200 + pad
+end
 
 -- true if (x, z) is clear of the street, plaza, plots (+ gate paths), pond and notice board
 local function isFree(x: number, z: number): boolean
 	if math.abs(z) < 14 or math.sqrt(x * x + z * z) < 21 then return false end
 	if math.abs(x) < 10 and z > 24 and z < 40 then return false end
-	if math.sqrt((x - POND.X) ^ 2 + (z - POND.Z) ^ 2) < POND_R + 2 then return false end
+	if blocked(x, z, 2) then return false end
 	for _, p in PLOT_POS do
 		local dx, dz = math.abs(x - p[1]), math.abs(z - p[2])
 		if (dx < PLOT / 2 + 6 and dz < PLOT / 2 + 6) or dx < 8 then return false end
@@ -249,9 +260,9 @@ local FLOWERS = {Color3.fromRGB(235, 80, 140), Color3.fromRGB(250, 215, 80), Col
 
 local function flower(parent: Instance, x: number, z: number, r: Random)
 	part({Name = "Stem", Size = Vector3.new(0.15, 1.2, 0.15), Position = Vector3.new(x, 0.6, z),
-		Color = Color3.fromRGB(70, 130, 60), CanCollide = false, Parent = parent})
+		Color = Color3.fromRGB(70, 130, 60), CanCollide = false, CastShadow = false, Parent = parent})
 	part({Name = "Bloom", Shape = Enum.PartType.Ball, Size = Vector3.one * 0.8, Position = Vector3.new(x, 1.3, z),
-		Material = Enum.Material.Neon, Color = FLOWERS[r:NextInteger(1, #FLOWERS)], CanCollide = false, Parent = parent})
+		Material = Enum.Material.Neon, Color = FLOWERS[r:NextInteger(1, #FLOWERS)], CanCollide = false, CastShadow = false, Parent = parent})
 end
 
 local function bush(parent: Instance, x: number, z: number, r: Random)
@@ -262,26 +273,26 @@ local function bush(parent: Instance, x: number, z: number, r: Random)
 end
 
 -- moonpool: carve terrain, fill with water, ring of rocks, glowing lily pads
-local function pond(parent: Instance, r: Random)
+local function pond(parent: Instance, r: Random, c: Vector3, R: number)
 	local t = workspace.Terrain
-	t:FillCylinder(CFrame.new(POND.X, -2, POND.Z), 4, POND_R, Enum.Material.Air)
-	t:FillCylinder(CFrame.new(POND.X, -2.5, POND.Z), 3, POND_R - 1, Enum.Material.Water)
+	t:FillCylinder(CFrame.new(c.X, -2, c.Z), 4, R, Enum.Material.Air)
+	t:FillCylinder(CFrame.new(c.X, -2.5, c.Z), 3, R - 1, Enum.Material.Water)
 	for i = 1, 18 do
 		local a = i / 18 * 2 * math.pi
-		rock(parent, POND.X + math.cos(a) * (POND_R + 1.5), POND.Z + math.sin(a) * (POND_R + 1.5), r)
+		rock(parent, c.X + math.cos(a) * (R + 1.5), c.Z + math.sin(a) * (R + 1.5), r)
 	end
 	for _ = 1, 7 do
-		local a, d = r:NextNumber(0, 6.28), r:NextNumber(0, POND_R - 4)
-		local p = Vector3.new(POND.X + math.cos(a) * d, -0.45, POND.Z + math.sin(a) * d)
+		local a, d = r:NextNumber(0, 6.28), r:NextNumber(0, R - 4)
+		local p = Vector3.new(c.X + math.cos(a) * d, -0.45, c.Z + math.sin(a) * d)
 		cyl(p, 0.1, r:NextNumber(1.5, 2.5), {Name = "LilyPad", Color = Color3.fromRGB(60, 150, 70), CanCollide = false, Parent = parent})
 		part({Name = "LilyGlow", Shape = Enum.PartType.Ball, Size = Vector3.one * 0.7, Position = p + Vector3.new(0, 0.3, 0),
-			Material = Enum.Material.Neon, Color = Color3.fromRGB(255, 170, 230), CanCollide = false, Parent = parent})
+			Material = Enum.Material.Neon, Color = Color3.fromRGB(255, 170, 230), CanCollide = false, CastShadow = false, Parent = parent})
 	end
 end
 
 local function details(parent: Instance)
 	local r = Random.new(11)
-	pond(parent, r)
+	for _, p in PONDS do pond(parent, r, p[1], p[2]) end
 	local function scatter(n: number, fn: (Instance, number, number, Random) -> ())
 		local placed = 0
 		while placed < n do
@@ -289,10 +300,10 @@ local function details(parent: Instance)
 			if isFree(x, z) then fn(parent, x, z, r); placed += 1 end
 		end
 	end
-	scatter(25, rock)
-	scatter(35, bush)
-	scatter(18, crystal)
-	for _ = 1, 22 do -- flower patches of ~8
+	scatter(65, rock)
+	scatter(90, bush)
+	scatter(30, crystal)
+	for _ = 1, 40 do -- flower patches of ~8
 		local cx, cz
 		repeat cx, cz = r:NextNumber(-HALF_X + 10, HALF_X - 10), r:NextNumber(-HALF_Z + 10, HALF_Z - 10) until isFree(cx, cz)
 		for _ = 1, 8 do
@@ -303,21 +314,72 @@ local function details(parent: Instance)
 	-- drifting motes of light over the whole vale
 	local motes = part({Name = "Motes", Size = Vector3.new(HALF_X * 2, 10, HALF_Z * 2), Position = Vector3.new(0, 6, 0),
 		Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, Parent = parent})
-	sparkles(motes, Color3.fromRGB(255, 225, 140), 150, 1)
+	sparkles(motes, Color3.fromRGB(255, 225, 140), 400, 1)
 	motes.ParticleEmitter.Lifetime = NumberRange.new(5, 9)
 end
 
--- snow-capped peaks ringing the vale (gap in the north for the citadel)
+-- trail across the vale, a winding river from the mountain waterfall into the moonpool, and an arched bridge
+local function river(parent: Instance)
+	local t = workspace.Terrain
+	-- trail first so the river cuts through it
+	t:FillBlock(CFrame.new(120, -2, BRIDGE_Z), Vector3.new(160, 4, 8), Enum.Material.Cobblestone)
+	for _, mat in {Enum.Material.Air, Enum.Material.Water} do -- two passes, or each carve wipes the previous step's water
+		local air = mat == Enum.Material.Air
+		for z = RIVER_Z0, RIVER_Z1, 5 do
+			t:FillCylinder(CFrame.new(riverX(z), air and -2 or -2.5, z), air and 4 or 3, air and RIVER_W or RIVER_W - 1, mat)
+		end
+	end
+
+	-- arched bridge: 10 slabs following a parabola, with low rails and lamps at both ends
+	local x0, span = riverX(BRIDGE_Z), 14
+	local function pt(u: number): Vector3 return Vector3.new(x0 + u * span, 0.5 + 3 * (1 - u * u), BRIDGE_Z) end
+	for i = 1, 10 do
+		local a, b = pt(-1 + (i - 1) / 5), pt(-1 + i / 5)
+		local seg, len = CFrame.lookAt((a + b) / 2, b), (b - a).Magnitude + 0.3
+		part({Name = "Deck", Size = Vector3.new(6, 0.8, len), CFrame = seg,
+			Material = Enum.Material.Cobblestone, Color = C.stone, Parent = parent})
+		for _, s in {-3, 3} do
+			part({Name = "BridgeRail", Size = Vector3.new(0.6, 1.2, len), CFrame = seg * CFrame.new(s, 1, 0),
+				Material = Enum.Material.Slate, Color = C.darkStone, Parent = parent})
+		end
+	end
+	for _, dx in {-1, 1} do
+		for _, dz in {-4, 4} do lamp(parent, x0 + dx * (span + 2), BRIDGE_Z + dz, C.arcane) end
+	end
+
+	-- waterfall pouring off the southern cliffs
+	local fall = part({Name = "Waterfall", Size = Vector3.new(7, 60, 1), Position = Vector3.new(riverX(RIVER_Z1), 30, RIVER_Z1 + 3),
+		Material = Enum.Material.Neon, Color = Color3.fromRGB(160, 215, 255), Transparency = 0.45, CanCollide = false, Parent = parent})
+	sparkles(fall, Color3.fromRGB(200, 235, 255), 25, 2)
+end
+
+-- three overlapping rings of peaks around the vale (gap in the north for the citadel).
+-- far ring: tall slate-blue summits with snow; middle: rock ridges; near: low foothills.
+-- ponytail: balls only, so peaks are round; swap in noise-displaced FillBlock/Wedge if it looks too smooth.
 local function mountains(r: Random)
 	local t = workspace.Terrain
-	for i = 1, 40 do
-		local a = i / 40 * 2 * math.pi
-		local x, z = math.cos(a) * (HALF_X + 120), math.sin(a) * (HALF_Z + 120)
-		if not (z < 0 and math.abs(x) < 100) then
-			local rad = r:NextNumber(55, 85)
-			local c = Vector3.new(x, r:NextNumber(-25, 5), z)
-			t:FillBall(c, rad, Enum.Material.Rock)
-			t:FillBall(c + Vector3.new(0, rad * 0.78, 0), rad * 0.32, Enum.Material.Snow)
+	local rings = { -- {offset beyond bounds, count, min radius, max radius, material, tall}
+		{110, 56, 70, 100, Enum.Material.Slate, true},
+		{60, 48, 40, 60, Enum.Material.Rock, false},
+		{30, 60, 20, 32, Enum.Material.Rock, false},
+	}
+	for _, ring in rings do
+		for i = 1, ring[2] do
+			local a = i / ring[2] * 2 * math.pi
+			local off = ring[1] + r:NextNumber(-12, 12)
+			local x, z = math.cos(a) * (HALF_X + off), math.sin(a) * (HALF_Z + off)
+			if not (z < 0 and math.abs(x) < 110) then
+				local rad = r:NextNumber(ring[3], ring[4])
+				local c = Vector3.new(x, r:NextNumber(-25, 0), z)
+				t:FillBall(c, rad, ring[5])
+				if ring[6] then -- narrower summit on top for a jagged skyline
+					local top = c + Vector3.new(0, rad * 0.9, 0)
+					t:FillBall(top, rad * 0.55, ring[5])
+					t:FillBall(top + Vector3.new(0, rad * 0.4, 0), rad * 0.32, Enum.Material.Snow)
+				elseif rad > 50 then
+					t:FillBall(c + Vector3.new(0, rad * 0.8, 0), rad * 0.3, Enum.Material.Snow)
+				end
+			end
 		end
 	end
 end
@@ -329,7 +391,7 @@ local function atmosphere()
 	Lighting.ClockTime, Lighting.Brightness = 18.4, 2
 	Lighting.Ambient, Lighting.OutdoorAmbient = Color3.fromRGB(70, 60, 100), Color3.fromRGB(125, 105, 155)
 	local a = Instance.new("Atmosphere")
-	a.Density, a.Offset, a.Glare, a.Haze = 0.32, 0.2, 0.6, 1.6
+	a.Density, a.Offset, a.Glare, a.Haze = 0.38, 0.2, 0.6, 2.4 -- more haze so far peaks fade into the sky
 	a.Color, a.Decay = Color3.fromRGB(215, 170, 255), Color3.fromRGB(120, 80, 170)
 	a.Parent = Lighting
 	local sky = Instance.new("Sky")
@@ -353,9 +415,12 @@ function Map.build(): {Part}
 	t:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(80, 140, 75))
 	t:SetMaterialColor(Enum.Material.Cobblestone, Color3.fromRGB(135, 128, 145))
 	t.WaterColor = Color3.fromRGB(70, 150, 210)
+	t:SetMaterialColor(Enum.Material.Slate, Color3.fromRGB(105, 112, 155)) -- far ring reads bluer: depth cue
+	t:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(88, 90, 112))
+	t:SetMaterialColor(Enum.Material.Snow, Color3.fromRGB(240, 244, 255))
 
 	-- grass terrain (top surface at y = 0), extended out to the mountains
-	t:FillBlock(CFrame.new(0, -4, 0), Vector3.new(HALF_X * 2 + 400, 8, HALF_Z * 2 + 400), Enum.Material.Grass)
+	t:FillBlock(CFrame.new(0, -4, 0), Vector3.new(HALF_X * 2 + 600, 8, HALF_Z * 2 + 600), Enum.Material.Grass)
 	mountains(Random.new(3))
 
 	-- invisible boundary walls
@@ -369,15 +434,15 @@ function Map.build(): {Part}
 	t:FillCylinder(CFrame.new(0, -2, 0), 4, 18, Enum.Material.Cobblestone)
 	fountain(model)
 	noticeBoard(model, 0, 32)
-	arch(model, -172)
-	arch(model, 172)
+	arch(model, -(HALF_X - 28))
+	arch(model, HALF_X - 28)
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Anchored, spawn.Size, spawn.Transparency, spawn.CanCollide = true, Vector3.new(8, 1, 8), 1, false
 	spawn.Position = Vector3.new(0, 0.5, 15)
 	spawn.Parent = model
 
 	-- arcane lamps along both street edges, alternating cyan / violet
-	for x = -150, 150, 30 do
+	for x = -(HALF_X - 50), HALF_X - 50, 30 do
 		local col = (x // 30) % 2 == 0 and C.arcane or C.violet
 		lamp(model, x, 11, col)
 		lamp(model, x, -11, col)
@@ -416,17 +481,18 @@ function Map.build(): {Part}
 
 	-- enchanted forest edge
 	local r = Random.new(7)
-	for _ = 1, 90 do
+	for _ = 1, 260 do
 		local x, z = r:NextNumber(-HALF_X + 8, HALF_X - 8), r:NextNumber(-HALF_Z + 8, HALF_Z - 8)
-		if math.abs(z) > 78 or math.abs(x) > 150 then tree(model, x, z, r) end
+		if (math.abs(z) > 78 or math.abs(x) > 150) and math.abs(z) > 16 and not blocked(x, z, 8) then tree(model, x, z, r) end
 	end
 
 	citadel(model)
-	for _, p in {Vector3.new(-150, 85, -120), Vector3.new(160, 100, -90), Vector3.new(-140, 110, 120),
-		Vector3.new(150, 75, 140), Vector3.new(60, 130, -150)} do
+	for _, p in {Vector3.new(-240, 85, -160), Vector3.new(250, 100, -110), Vector3.new(-230, 110, 150),
+		Vector3.new(240, 75, 170), Vector3.new(80, 130, -200)} do
 		isle(model, p, r)
 	end
 
+	river(model) -- before details: ponds re-carve their own water where the river meets them
 	details(model)
 	atmosphere()
 	model.Parent = workspace

@@ -2,6 +2,9 @@
   "name": "Fantasy-Tavern",
   "tree": {
     "$className": "DataModel",
+    "Workspace": {
+      "$properties": { "StreamingEnabled": true, "StreamingMinRadius": 128, "StreamingTargetRadius": 512 }
+    },
     "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
     "ServerScriptService": { "Server": { "$path": "src/server" } },
     "StarterPlayer": {
