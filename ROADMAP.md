@@ -3,10 +3,12 @@
 Tick items off as they ship. Order is a suggestion; reprioritise freely.
 
 ## Done
-- [x] Plot system: 5 plots, auto-assigned per player, released on leave
+- [x] Plot system: 5 plots, auto-assigned per player, released on leave (removed for now while nature is built; see git history)
 - [x] High-fantasy world: twilight sky, mountains, citadel, floating isles, fountain plaza, arcane lamps, stone-walled plots
 
 ## Next
+- [x] Big gnarled trees, great blue willow at spawn, hollow elder tree, fairy ring, swaying foliage, falling leaves
+- [ ] Mossy winding forest path, undergrowth (clover, ferns, mushrooms), mist, light shafts, fireflies
 - [ ] Verify the new look in Studio and tune lighting/performance (part count, streaming)
 - [ ] Tavern building: place and move furniture on your plot (grid snap, ownership checks)
 - [ ] Clear a plot's build when its owner leaves
