@@ -1,6 +1,7 @@
 -- Big fantasy trees built from parts: twisting trunks, root flare, forking arched branches, leaf clumps.
 -- Models are tagged "SwayTree" with a Root attribute; the client (Foliage.client.luau) animates their
 -- "Leaf" and "Strand" parts and spawns falling leaves from "Leaf" parts.
+local Q = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Quality"))
 local Trees = {}
 
 local BARK = {Color3.fromRGB(78, 66, 80), Color3.fromRGB(92, 74, 74), Color3.fromRGB(70, 62, 86)}
@@ -51,11 +52,11 @@ end
 -- leaf clump: a few big flattened blobs
 local function clump(ctx, p: Vector3, size: number)
 	local r = ctx.r
-	for _ = 1, 3 do
-		local sz = size * r:NextNumber(0.7, 1.15)
+	for _ = 1, Q.clumpBlobs do
+		local sz = size * r:NextNumber(0.8, 1.2)
 		make(ctx.parent, {Name = "Leaf", Shape = Enum.PartType.Ball, Size = Vector3.new(sz, sz * r:NextNumber(0.6, 0.85), sz),
 			Position = p + rv(r) * size * 0.35, Material = ctx.leafMat, Transparency = ctx.leafAlpha,
-			Color = ctx.leaf[r:NextInteger(1, #ctx.leaf)]})
+			Color = ctx.leaf[r:NextInteger(1, #ctx.leaf)], CastShadow = false})
 	end
 end
 
@@ -78,7 +79,7 @@ local function grow(ctx, p: Vector3, dir: Vector3, len: number, rad: number, dep
 		local ri = rad * (1 - 0.6 * i / count)
 		limb(ctx, p, q, ri)
 		if ctx.node then ctx.node(q, ri, depth) end
-		if depth > 0 and i < count and r:NextNumber() < 0.75 then
+		if depth > 0 and i < count and r:NextNumber() < Q.forkChance then
 			grow(ctx, q, (dir * 0.6 + rv(r) + Vector3.new(0, 0.3, 0)).Unit, len * r:NextNumber(0.45, 0.65), ri * 0.7, depth - 1, g, foliage)
 		end
 		p = q
@@ -112,6 +113,17 @@ local function roots(ctx, pos: Vector3, count: number, R0: number, len: number, 
 	end
 end
 
+-- far-away stand-in: one trunk + one big blob. The client swaps it with the "Detail" folder by distance
+local function addLod(m: Model, pos: Vector3, H: number, R0: number, bark: Color3, leaf: Color3, mat: Enum.Material, alpha: number, blob: number, blobY: number)
+	local lod = Instance.new("Folder")
+	lod.Name = "Lod"
+	make(lod, {Name = "LodTrunk", Shape = Enum.PartType.Cylinder, Size = Vector3.new(H, R0 * 1.6, R0 * 1.6),
+		CFrame = CFrame.new(pos + Vector3.new(0, H / 2, 0)) * CFrame.Angles(0, 0, math.pi / 2), Material = Enum.Material.Wood, Color = bark})
+	make(lod, {Name = "LodLeaf", Shape = Enum.PartType.Ball, Size = Vector3.new(blob, blob * 0.55, blob), Position = pos + Vector3.new(0, blobY, 0),
+		Material = mat, Color = leaf, Transparency = alpha, CastShadow = false})
+	lod.Parent = m
+end
+
 local function finish(m: Model, parent: Instance, pos: Vector3, still: boolean?)
 	m:SetAttribute("Root", pos)
 	if not still then m:AddTag("SwayTree") end
@@ -124,11 +136,13 @@ local function build(kind: string, parent: Instance, pos: Vector3, r: Random, sc
 	local spirit = kind == "Spirit"
 	local m = Instance.new("Model")
 	m.Name, m.ModelStreamingMode = kind, Enum.ModelStreamingMode.Atomic
-	local ctx: any = {parent = m, r = r, bark = spirit and Color3.fromRGB(205, 210, 232) or BARK[r:NextInteger(1, #BARK)],
+	local detail = Instance.new("Folder")
+	detail.Name, detail.Parent = "Detail", m
+	local ctx: any = {parent = detail, r = r, bark = spirit and Color3.fromRGB(205, 210, 232) or BARK[r:NextInteger(1, #BARK)],
 		leaf = spirit and SPIRIT_LEAF or OAK_LEAF, leafMat = spirit and Enum.Material.Neon or Enum.Material.Grass,
 		leafAlpha = spirit and 0.35 or 0, leafSize = 19 * s}
 	ctx.node = function(q: Vector3, ri: number, depth: number)
-		if not spirit and depth <= 1 and r:NextNumber() < 0.12 then -- hanging moss
+		if not spirit and depth <= 1 and r:NextNumber() < 0.08 then -- hanging moss
 			hang(ctx, q - Vector3.new(0, ri, 0), r:NextNumber(5, 10) * s, 0.4, MOSS, false)
 		end
 	end
@@ -148,15 +162,16 @@ local function build(kind: string, parent: Instance, pos: Vector3, r: Random, sc
 	clump(ctx, pts[#pts] + Vector3.new(0, 6 * s, 0), 26 * s)
 
 	if not spirit then -- moss on the trunk foot
-		for _ = 1, 8 do
+		for _ = 1, 4 do
 			local a, sz = r:NextNumber(0, 6.28), r:NextNumber(2, 4) * s
-			make(m, {Name = "Moss", Shape = Enum.PartType.Ball, Size = Vector3.new(sz, sz * 0.4, sz), Material = Enum.Material.Grass, Color = MOSS,
+			make(detail, {Name = "Moss", Shape = Enum.PartType.Ball, Size = Vector3.new(sz, sz * 0.4, sz), Material = Enum.Material.Grass, Color = MOSS,
 				Position = pos + Vector3.new(math.cos(a), 0, math.sin(a)) * R0 * r:NextNumber(0.9, 1.5) + Vector3.new(0, r:NextNumber(0.5, 3), 0)})
 		end
 	else
-		local blob = m:FindFirstChild("Leaf")
+		local blob = detail:FindFirstChild("Leaf")
 		if blob then glow(blob, Color3.fromRGB(150, 225, 255), 40, 1.5) end
 	end
+	if not still then addLod(m, pos, H, R0, ctx.bark, ctx.leaf[1], ctx.leafMat, ctx.leafAlpha, 62 * s, H + 8 * s) end
 	finish(m, parent, pos, still)
 	return m
 end
@@ -169,44 +184,49 @@ function Trees.spirit(parent: Instance, pos: Vector3, r: Random, scale: number?,
 	return build("Spirit", parent, pos, r, scale, still)
 end
 
--- weeping willow: three leaning trunks, arching branches, curtains of glowing blue strands down to the ground
+-- weeping willow: three leaning trunks, rising arched branches, curtains of glowing blue strands down to the ground
 function Trees.willow(parent: Instance, pos: Vector3, r: Random, scale: number?): Model
 	local s = scale or 1
 	local m = Instance.new("Model")
 	m.Name, m.ModelStreamingMode = "Willow", Enum.ModelStreamingMode.Atomic
-	local ctx: any = {parent = m, r = r, bark = Color3.fromRGB(96, 98, 130), leaf = WILLOW_LEAF,
+	local detail = Instance.new("Folder")
+	detail.Name, detail.Parent = "Detail", m
+	local ctx: any = {parent = detail, r = r, bark = Color3.fromRGB(96, 98, 130), leaf = WILLOW_LEAF,
 		leafMat = Enum.Material.Grass, leafAlpha = 0.1, leafSize = 16 * s}
 	ctx.node = function(q: Vector3)
 		local len = q.Y - pos.Y - r:NextNumber(1, 5)
 		if len < 10 * s then return end
-		for _ = 1, r:NextNumber() < 0.6 and 2 or 1 do
-			hang(ctx, q + Vector3.new(r:NextNumber(-3, 3), 0, r:NextNumber(-3, 3)) * s, len, 0.45,
+		local n = math.floor(Q.willowStrands) + (r:NextNumber() < Q.willowStrands % 1 and 1 or 0)
+		for _ = 1, n do
+			hang(ctx, q + Vector3.new(r:NextNumber(-3, 3), 0, r:NextNumber(-3, 3)) * s, len, 0.9 * math.max(s, 0.7),
 				WILLOW_STRAND[r:NextInteger(1, #WILLOW_STRAND)], true)
 		end
 	end
 
-	local H, R0, ph = 28 * s, 6 * s, r:NextNumber(0, 6.28)
+	-- tall, thick trunk so the crown clearly stands on it
+	local H, R0, ph = 36 * s, 7.5 * s, r:NextNumber(0, 6.28)
 	local pts = trunk(ctx, pos, H, R0, ph)
 	for k = 1, 2 do -- side trunks leaning outward
 		local a = ph + k * 2.1
 		local out = Vector3.new(math.cos(a), 0, math.sin(a))
-		trunk(ctx, pos + out * R0 * 0.8, H * 0.8, R0 * 0.6, ph + k, out * H * 0.3)
+		trunk(ctx, pos + out * R0 * 0.8, H * 0.75, R0 * 0.55, ph + k, out * H * 0.2)
 	end
 	roots(ctx, pos, 8, R0, 24 * s)
 
-	local nb = 9
-	for k = 1, nb do -- arching primaries that droop under their own weight
+	local nb = 8
+	for k = 1, nb do -- branches rise and arch outward first; the drooping comes from the strands
 		local a = k / nb * 2 * math.pi + r:NextNumber(-0.3, 0.3)
-		grow(ctx, pts[r:NextInteger(6, #pts)], Vector3.new(math.cos(a), 0.4, math.sin(a)), r:NextNumber(34, 46) * s, R0 * 0.45, 2, -0.14, true)
+		grow(ctx, pts[r:NextInteger(6, #pts)], Vector3.new(math.cos(a), 0.9, math.sin(a)), r:NextNumber(30, 42) * s, R0 * 0.45, 1, -0.05, true)
 	end
 	clump(ctx, pts[#pts] + Vector3.new(0, 4 * s, 0), 24 * s)
 
-	local orb = make(m, {Name = "Orb", Shape = Enum.PartType.Ball, Size = Vector3.one * 3 * s, Position = pos + Vector3.new(0, H * 0.9, 0),
+	local orb = make(detail, {Name = "Orb", Shape = Enum.PartType.Ball, Size = Vector3.one * 3 * s, Position = pos + Vector3.new(0, H * 0.9, 0),
 		Material = Enum.Material.Neon, Color = Color3.fromRGB(150, 210, 255), Transparency = 0.3})
 	glow(orb, Color3.fromRGB(120, 185, 255), 60, 2.5)
-	local petals = make(m, {Name = "Petals", Size = Vector3.new(90 * s, 1, 90 * s), Position = pos + Vector3.new(0, 36 * s, 0),
+	local petals = make(detail, {Name = "Petals", Size = Vector3.new(90 * s, 1, 90 * s), Position = pos + Vector3.new(0, 36 * s, 0),
 		Transparency = 1, CanQuery = false})
-	drift(petals, Color3.fromRGB(170, 225, 255), 40, 1.5)
+	drift(petals, Color3.fromRGB(170, 225, 255), 25, 1.5)
+	addLod(m, pos, H, R0, ctx.bark, WILLOW_LEAF[1], Enum.Material.Grass, 0.1, 85 * s, H + 14 * s)
 	finish(m, parent, pos)
 	return m
 end
@@ -278,14 +298,23 @@ function Trees.fairyRing(parent: Instance, pos: Vector3, r: Random): Model
 	return m
 end
 
--- scatter `count` big trees (mostly oaks, some spirit trees) where ok(x, z) allows, at least 24 studs apart
+-- scatter `count` big trees (mostly oaks, some spirit trees) in a few groves around random centres, leaving open meadows.
+-- ok(x, z) says where trees may stand; trunks stay at least 24 studs apart
 function Trees.forest(parent: Instance, r: Random, count: number, half: Vector2, ok: (number, number) -> boolean)
-	local placed: {Vector2} = {}
-	local tries = 0
-	while #placed < count and tries < count * 60 do
-		tries += 1
+	local centres: {Vector2} = {}
+	for _ = 1, 400 do
+		if #centres >= math.ceil(count / 5) then break end
 		local x, z = r:NextNumber(-half.X, half.X), r:NextNumber(-half.Y, half.Y)
-		local good = ok(x, z)
+		if ok(x, z) then table.insert(centres, Vector2.new(x, z)) end
+	end
+	if #centres == 0 then return end
+	local placed: {Vector2} = {}
+	for _ = 1, count * 80 do
+		if #placed >= count then break end
+		local c = centres[r:NextInteger(1, #centres)]
+		local a, d = r:NextNumber(0, 2 * math.pi), math.sqrt(r:NextNumber()) * 50
+		local x, z = c.X + math.cos(a) * d, c.Y + math.sin(a) * d
+		local good = math.abs(x) < half.X and math.abs(z) < half.Y and ok(x, z)
 		if good then
 			for _, q in placed do
 				if (q.X - x) ^ 2 + (q.Y - z) ^ 2 < 576 then good = false break end

@@ -1,32 +1,41 @@
--- Client-side foliage life: sways trees near the camera and rains leaves from their canopies.
--- Server tags each tree Model "SwayTree" (Root attribute); we animate its "Leaf" blobs and "Strand" pendulums.
+-- Client-side foliage life, kept cheap: only willow/moss strands swing (a few trees, ~20 updates/s),
+-- far trees swap to a 2-part stand-in, and a small pool of leaves falls from real canopies.
+-- Tuning lives in ReplicatedStorage.Shared.Quality.
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Q = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Quality"))
 
-type Entry = {part: BasePart, base: CFrame, strand: boolean, phase: number, pivot: Vector3, amp: number}
-local trees: {[Instance]: {root: Vector3, parts: {Entry}, range: number}} = {}
+type Strand = {part: BasePart, base: CFrame, pivot: Vector3, phase: number, amp: number}
+type Tree = {model: Instance, root: Vector3, detail: Instance?, lod: Instance?, strands: {Strand}, range: number, near: boolean, dist: number}
+local trees: {[Instance]: Tree} = {}
 
 local function add(m: Instance)
 	local root = m:GetAttribute("Root")
 	if not root then return end
-	local list: {Entry} = {}
-	for _, p in m:GetChildren() do
-		if p:IsA("BasePart") and (p.Name == "Leaf" or p.Name == "Strand") then
-			local cf, strand = p.CFrame, p.Name == "Strand"
-			table.insert(list, {part = p, base = cf, strand = strand, phase = (cf.X + cf.Z) * 0.05,
-				pivot = strand and cf:PointToWorldSpace(Vector3.new(0, p.Size.Y / 2, 0)) or root,
-				amp = strand and 0.09 * math.min(1, 25 / p.Size.Y) or 0})
+	local detail = m:FindFirstChild("Detail")
+	local strands: {Strand} = {}
+	for _, p in (detail or m):GetChildren() do
+		if p:IsA("BasePart") and p.Name == "Strand" then
+			local cf = p.CFrame
+			table.insert(strands, {part = p, base = cf, pivot = cf:PointToWorldSpace(Vector3.new(0, p.Size.Y / 2, 0)),
+				phase = (cf.X + cf.Z) * 0.05, amp = 0.09 * math.min(1, 25 / p.Size.Y)})
 		end
 	end
-	trees[m] = {root = root, parts = list, range = m.Name == "Willow" and 260 or 150}
+	trees[m] = {model = m, root = root, detail = detail, lod = m:FindFirstChild("Lod"), strands = strands,
+		range = m.Name == "Willow" and Q.willowRange or Q.swayRange, near = true, dist = 0}
 end
 for _, m in CollectionService:GetTagged("SwayTree") do add(m) end
 CollectionService:GetInstanceAddedSignal("SwayTree"):Connect(add)
-CollectionService:GetInstanceRemovedSignal("SwayTree"):Connect(function(m) trees[m] = nil end)
+CollectionService:GetInstanceRemovedSignal("SwayTree"):Connect(function(m)
+	local tr = trees[m]
+	if tr and tr.detail and not tr.near then tr.detail:Destroy() end -- parked detail would otherwise leak
+	trees[m] = nil
+end)
 
 -- falling leaves: pooled flat parts that spawn under real canopies (a ray from the sky must hit a "Leaf")
 local leaves = {}
-for _ = 1, 36 do
+for _ = 1, Q.fallingLeaves do
 	local p = Instance.new("Part")
 	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
 	p.Size, p.Material, p.Position = Vector3.new(0.9, 0.08, 0.6), Enum.Material.SmoothPlastic, Vector3.new(0, -500, 0)
@@ -34,23 +43,44 @@ for _ = 1, 36 do
 	table.insert(leaves, {part = p, alive = false, x = 0, y = 0, z = 0, ph = 0})
 end
 
+local acc, spawnAcc = 0, 0
+local active: {Tree} = {}
+
 RunService.RenderStepped:Connect(function(dt)
 	local t, cam = os.clock(), workspace.CurrentCamera.CFrame.Position
 
-	for _, tr in trees do
-		if (tr.root - cam).Magnitude < tr.range then
-			local wind = math.sin(t * 0.7 + (tr.root.X + tr.root.Z) * 0.01) * 0.012 -- whole-tree lean
-			for _, e in tr.parts do
-				local a = e.strand and math.sin(t * 1.1 + e.phase) * e.amp + wind * 3 or wind + math.sin(t * 1.7 + e.phase) * 0.006
-				e.part.CFrame = CFrame.new(e.pivot) * CFrame.Angles(a * 0.6, 0, a) * CFrame.new(-e.pivot) * e.base
+	acc += dt
+	if acc >= 1 / Q.swayHz then
+		acc = 0
+		table.clear(active)
+		for _, tr in trees do
+			tr.dist = (tr.root - cam).Magnitude
+			-- level of detail: park the full tree far away, show 2 parts instead (hysteresis stops flicker)
+			if tr.lod and tr.detail then
+				if tr.near and tr.dist > Q.lodHide then
+					tr.near, tr.detail.Parent, tr.lod.Parent = false, nil, tr.model
+				elseif not tr.near and tr.dist < Q.lodShow then
+					tr.near, tr.detail.Parent, tr.lod.Parent = true, tr.model, nil
+				end
+			end
+			if tr.near and tr.dist < tr.range and #tr.strands > 0 then table.insert(active, tr) end
+		end
+		table.sort(active, function(a, b) return a.dist < b.dist end)
+		for i = 1, math.min(#active, Q.swayTrees) do
+			local tr = active[i]
+			local wind = math.sin(t * 0.7 + (tr.root.X + tr.root.Z) * 0.01) * 0.03
+			for _, s in tr.strands do
+				local a = math.sin(t * 1.1 + s.phase) * s.amp + wind
+				s.part.CFrame = CFrame.new(s.pivot) * CFrame.Angles(a * 0.6, 0, a) * CFrame.new(-s.pivot) * s.base
 			end
 		end
 	end
 
-	local tries = 4 -- cap raycasts per frame
+	spawnAcc += dt
+	local canSpawn = spawnAcc > 0.15 -- at most one raycast per 0.15 s
 	for _, l in leaves do
-		if not l.alive and tries > 0 then
-			tries -= 1
+		if not l.alive and canSpawn then
+			canSpawn, spawnAcc = false, 0
 			local x, z = cam.X + (math.random() * 2 - 1) * 50, cam.Z + (math.random() * 2 - 1) * 50
 			local hit = workspace:Raycast(Vector3.new(x, 200, z), Vector3.new(0, -200, 0))
 			if hit and hit.Instance.Name == "Leaf" then
